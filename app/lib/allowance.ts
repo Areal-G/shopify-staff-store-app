@@ -5,9 +5,13 @@ import { MAX_MINOR } from '../../shared/money';
 
 export type LedgerKind = 'CREDIT_ISSUED' | 'TOP_UP' | 'SPEND' | 'REFUND' | 'ADJUSTMENT';
 
+export type StoreCreditStatus = 'PENDING' | 'ISSUED' | 'FAILED' | 'UNKNOWN';
+
 export interface LedgerAmount {
   kind: LedgerKind;
   amountCents: number;
+  /** Entries whose store credit call failed did not happen and are left out. */
+  storeCreditStatus?: StoreCreditStatus | null;
 }
 
 export interface AllowanceSummary {
@@ -39,6 +43,7 @@ export function summarizeAllowance(allowanceCents: number | null, entries: reado
 
   for (const entry of entries) {
     assertAmount(entry.amountCents, entry.kind);
+    if (entry.storeCreditStatus === 'FAILED') continue;
     switch (entry.kind) {
       case 'TOP_UP':
         topUpsCents += entry.amountCents;

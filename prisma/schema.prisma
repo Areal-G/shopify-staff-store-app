@@ -115,19 +115,21 @@ enum EmployeeStatus {
 }
 
 model Employee {
-  id         String         @id @default(cuid())
-  shopDomain String
-  email      String?
-  firstName  String?
-  lastName   String?
+  id                String         @id @default(cuid())
+  shopDomain        String
+  email             String?
+  firstName         String?
+  lastName          String?
   // gid://shopify/Customer/...
-  customerId String?
-  tags       String[]
-  groupId    String?
-  status     EmployeeStatus @default(ACTIVE)
-  redactedAt DateTime?
-  createdAt  DateTime       @default(now())
-  updatedAt  DateTime       @updatedAt
+  customerId        String?
+  tags              String[]
+  groupId           String?
+  status            EmployeeStatus @default(ACTIVE)
+  redactedAt        DateTime?
+  // updated_at of the last customers/update applied; older deliveries arriving late are skipped.
+  customerUpdatedAt DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
 
   shop   Shop          @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
   group  Group?        @relation(fields: [groupId], references: [id], onDelete: SetNull)
@@ -148,25 +150,37 @@ enum LedgerKind {
   ADJUSTMENT
 }
 
+// Shopify's store credit mutations take no idempotency key, so the app records its intent first and the
+// outcome after. UNKNOWN means the call may or may not have run (Shopify answered 5xx or the connection
+// dropped): a person checks the customer's store credit in Shopify before trying again.
+enum StoreCreditStatus {
+  PENDING
+  ISSUED
+  FAILED
+  UNKNOWN
+}
+
 // Append-only. What an employee has left in a period is the group's allowance plus the sum of
-// the period's entries (CREDIT_ISSUED excluded); see app/lib/allowance.ts.
+// the period's entries (CREDIT_ISSUED and failed store credit excluded); see app/lib/allowance.ts.
 model LedgerEntry {
-  id                       String     @id @default(cuid())
-  shopDomain               String
-  employeeId               String
-  periodKey                String
-  kind                     LedgerKind
+  id                   String             @id @default(cuid())
+  shopDomain           String
+  employeeId           String
+  periodKey            String
+  kind                 LedgerKind
   // Signed minor units: positive adds to what is left, negative uses it.
-  amountCents              Int
-  currency                 String
-  orderId                  String?
-  orderName                String?
-  storeCreditTransactionId String?
-  note                     String?
-  actor                    String
+  amountCents          Int
+  currency             String
+  orderId              String?
+  orderName            String?
+  // Set when the entry also moves Shopify store credit (CREDIT_ISSUED, or a top-up in a store credit group).
+  storeCreditStatus    StoreCreditStatus?
+  storeCreditAccountId String?
+  note                 String?
+  actor                String
   // Makes every write safe to repeat: order spend, refunds, credit and top-ups each carry one.
-  idempotencyKey           String
-  createdAt                DateTime   @default(now())
+  idempotencyKey       String
+  createdAt            DateTime           @default(now())
 
   shop     Shop     @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)

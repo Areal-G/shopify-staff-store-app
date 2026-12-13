@@ -30,6 +30,18 @@ describe('summarizeAllowance', () => {
     expect(summary.creditIssuedCents).toBe(50000);
   });
 
+  it('leaves out top-ups and credit whose store credit call failed, but keeps unknown ones', () => {
+    const summary = summarizeAllowance(50000, [
+      { kind: 'TOP_UP', amountCents: 10000, storeCreditStatus: 'FAILED' },
+      { kind: 'TOP_UP', amountCents: 2000, storeCreditStatus: 'UNKNOWN' },
+      { kind: 'CREDIT_ISSUED', amountCents: 50000, storeCreditStatus: 'FAILED' },
+      { kind: 'CREDIT_ISSUED', amountCents: 50000, storeCreditStatus: 'ISSUED' },
+    ]);
+    expect(summary.topUpsCents).toBe(2000);
+    expect(summary.creditIssuedCents).toBe(50000);
+    expect(summary.remainingCents).toBe(52000);
+  });
+
   it('flags a period that went over, for example after the cap was lowered', () => {
     const summary = summarizeAllowance(10000, [{ kind: 'SPEND', amountCents: -25000 }]);
     expect(summary.remainingCents).toBe(-15000);
