@@ -2,12 +2,14 @@
 // shop row exists, and hand back an Admin API client with retries.
 
 import type { Shop } from '@prisma/client';
+import { redirect as routerRedirect } from 'react-router';
 import prisma from '../db.server';
 import { authenticate } from '../shopify.server';
 import { isValidTimeZone } from '../lib/time-zones';
 import { createAdminClient, shopifyTransport, type AdminClient } from './admin-client.server';
 import { fetchShopInfo } from './admin-operations.server';
 import { DEMO_SHOP_DOMAIN, demoAdminApi, isDemoMode } from './demo.server';
+import { ensureDemoSeeded } from './demo-seed.server';
 
 export interface AppContext {
   shop: Shop;
@@ -15,6 +17,8 @@ export interface AppContext {
   /** Written to the audit log: "admin:<Shopify user id>" or "admin:demo". */
   actor: string;
   demo: boolean;
+  /** Redirect inside the app. In the Shopify admin this keeps the embedded app's context. */
+  redirect: (url: string) => Response;
 }
 
 function logRetry(event: { attempt: number; delayMs: number; reason: string; operation: string }) {
@@ -40,13 +44,26 @@ export async function ensureShop(domain: string, admin: AdminClient): Promise<Sh
 
 export async function requireAdmin(request: Request): Promise<AppContext> {
   if (isDemoMode()) {
+    await ensureDemoSeeded();
     const admin = demoAdminClient();
-    return { shop: await ensureShop(DEMO_SHOP_DOMAIN, admin), admin, actor: 'admin:demo', demo: true };
+    return {
+      shop: await ensureShop(DEMO_SHOP_DOMAIN, admin),
+      admin,
+      actor: 'admin:demo',
+      demo: true,
+      redirect: (url) => routerRedirect(url),
+    };
   }
-  const { admin, session, sessionToken } = await authenticate.admin(request);
+  const { admin, session, sessionToken, redirect } = await authenticate.admin(request);
   const client = createAdminClient(shopifyTransport(admin.graphql), { onRetry: logRetry });
   const user = sessionToken.sub ? `user-${sessionToken.sub}` : 'staff';
-  return { shop: await ensureShop(session.shop, client), admin: client, actor: `admin:${user}`, demo: false };
+  return {
+    shop: await ensureShop(session.shop, client),
+    admin: client,
+    actor: `admin:${user}`,
+    demo: false,
+    redirect: (url) => redirect(url),
+  };
 }
 
 /**

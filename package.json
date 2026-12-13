@@ -23,7 +23,9 @@
     "format:check": "prettier --check .",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "test:function": "vitest run --project function"
+    "test:function": "vitest run --project function",
+    "dev:demo": "node scripts/demo.mjs dev",
+    "start:demo": "node scripts/demo.mjs start"
   },
   "engines": {
     "node": ">=22.12"
