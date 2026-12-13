@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AdminApiError,
+  createAdminClient,
+  shopifyTransport,
+  throttleDelayMs,
+  type AdminClientOptions,
+} from '../../app/services/admin-client.server';
+import {
+  creditStoreCredit,
+  debitStoreCredit,
+  fetchCustomer,
+  fetchShopInfo,
+  setJsonMetafields,
+} from '../../app/services/admin-operations.server';
+import { FakeAdminApi } from '../../app/services/fake-admin';
+
+/** A clock that only moves when the client sleeps, so backoff is measured without waiting. */
+function setup(options: { bucket?: number; restoreRate?: number } & AdminClientOptions = {}) {
+  let now = 0;
+  const sleeps: number[] = [];
+  const retries: string[] = [];
+  const fake = new FakeAdminApi(undefined, {
+    maximumAvailable: options.bucket ?? 2000,
+    restoreRate: options.restoreRate ?? 100,
+    now: () => now,
+  });
+  const admin = createAdminClient(fake.transport, {
+    random: () => 0.5,
+    sleep: (ms) => {
+      sleeps.push(ms);
+      now += ms;
+      return Promise.resolve();
+    },
+    onRetry: ({ reason }) => retries.push(reason),
+    ...options,
+  });
+  return { fake, admin, sleeps, retries, elapsed: () => now };
+}
+
+const ANA = 'gid://shopify/Customer/7001';
+
+describe('Admin GraphQL client against the fake Admin API', () => {
+  it('answers queries', async () => {
+    const { admin } = setup();
+    expect(await fetchShopInfo(admin)).toMatchObject({ currencyCode: 'USD', ianaTimezone: 'America/New_York' });
+    expect(await fetchCustomer(admin, ANA)).toMatchObject({ email: 'ana.silva@fernhill.example', tags: ['staff'] });
+  });
+
+  it('waits for Retry-After on HTTP 429, then succeeds', async () => {
+    const { admin, fake, sleeps, retries } = setup();
+    fake.failNext('http-429', 'http-429');
+    await fetchShopInfo(admin);
+    expect(retries).toEqual(['http-429', 'http-429']);
+    expect(sleeps[0]).toBe(1000); // Retry-After: 1 beats the first backoff (375 ms)
+    expect(fake.state.calls).toEqual(['ShopInfo', 'ShopInfo', 'ShopInfo']);
+  });
+
+  it('waits for the cost bucket to refill on THROTTLED', async () => {
+    const { admin, fake, sleeps, retries } = setup({ baseDelayMs: 50 });
+    fake.drainBucket();
+    await fetchCustomer(admin, ANA);
+    expect(retries).toEqual(['throttled']);
+    // CustomerById costs 2 points at 100 points/second: 20 ms, but never less than the backoff (37 ms here).
+    expect(sleeps).toEqual([38]);
+  });
+
+  it('computes the THROTTLED wait from the cost extension', () => {
+    const body = {
+      extensions: {
+        cost: {
+          requestedQueryCost: 252,
+          throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 2, restoreRate: 100 },
+        },
+      },
+    };
+    expect(throttleDelayMs(body)).toBe(2500);
+    expect(throttleDelayMs({})).toBeNull();
+  });
+
+  it('spreads a burst of 300 lookups over the bucket instead of failing', async () => {
+    const { admin, elapsed, retries } = setup({ bucket: 100, restoreRate: 50, baseDelayMs: 20 });
+    for (let i = 0; i < 300; i++) await fetchCustomer(admin, ANA);
+    // 600 points through a 100-point bucket at 50 points/s: about 10 s of waiting, done in throttled steps.
+    expect(retries.length).toBeGreaterThan(0);
+    expect(retries.every((reason) => reason === 'throttled')).toBe(true);
+    expect(elapsed()).toBeGreaterThanOrEqual(9_000);
+    expect(elapsed()).toBeLessThan(20_000);
+  });
+
+  it('retries 5xx and dropped connections with exponential backoff for safe calls', async () => {
+    const { admin, fake, sleeps, retries } = setup({ baseDelayMs: 100 });
+    fake.failNext('http-500', 'network', 'http-500');
+    await fetchShopInfo(admin);
+    expect(retries).toEqual(['http-500', 'network', 'http-500']);
+    expect(sleeps).toEqual([75, 150, 300]); // 100·2^n with equal jitter at random()=0.5
+  });
+
+  it('gives up after the last attempt', async () => {
+    const { admin, fake } = setup({ maxAttempts: 3 });
+    fake.failNext('throttled', 'throttled', 'throttled');
+    const error = await fetchShopInfo(admin).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AdminApiError);
+    expect(error).toMatchObject({ kind: 'throttled', attempts: 3 });
+  });
+
+  it('never repeats a store credit call whose outcome is unknown', async () => {
+    const { admin, fake } = setup();
+    fake.failNext('http-500');
+    const error = (await creditStoreCredit(admin, ANA, 5000, 'USD', null).catch(
+      (caught: unknown) => caught,
+    )) as AdminApiError;
+    expect(error.kind).toBe('server');
+    expect(error.outcomeUnknown).toBe(true);
+    expect(fake.state.calls).toEqual(['StoreCreditCredit']);
+  });
+
+  it('does retry a store credit call that Shopify throttled, because it never ran', async () => {
+    const { admin, fake } = setup();
+    fake.failNext('http-429', 'throttled');
+    await creditStoreCredit(admin, ANA, 5000, 'USD', new Date('2027-01-01T05:00:00Z'));
+    expect(fake.storeCreditBalance(ANA)).toBe(5000);
+    expect(fake.state.calls).toHaveLength(3);
+  });
+
+  it('turns userErrors into an error the caller can show', async () => {
+    const { admin } = setup();
+    const error = (await debitStoreCredit(admin, ANA, 100, 'USD').catch((caught: unknown) => caught)) as AdminApiError;
+    expect(error.kind).toBe('user');
+    expect(error.message).toMatch(/sufficient funds/);
+    expect(error.outcomeUnknown).toBe(false);
+  });
+
+  it('fails fast on a GraphQL error', async () => {
+    const { admin, retries } = setup();
+    await expect(admin.request('query Nope { shop { id } }')).rejects.toMatchObject({ kind: 'graphql' });
+    expect(retries).toEqual([]);
+  });
+
+  it('sends metafields in batches of 25', async () => {
+    const { admin, fake } = setup();
+    const ids = [...fake.state.customers.keys()];
+    const metafields = Array.from({ length: 60 }, (_, i) => ({
+      ownerId: ids[i % ids.length]!,
+      namespace: '$app:staff-store',
+      key: `k${i}`,
+      value: { i },
+    }));
+    await setJsonMetafields(admin, metafields);
+    expect(fake.state.calls).toEqual(['MetafieldsSet', 'MetafieldsSet', 'MetafieldsSet']);
+    expect(fake.metafield(ids[0]!, 'k0')).toEqual({ i: 0 });
+  });
+});
+
+describe('shopifyTransport', () => {
+  it('maps the errors @shopify/shopify-api throws onto retryable results', async () => {
+    const throttling = Object.assign(new Error('throttled'), { response: { code: 429, retryAfter: '2' } });
+    const internal = Object.assign(new Error('boom'), { response: { code: 502 } });
+    const graphqlError = Object.assign(new Error('GraphQL'), {
+      body: { errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }] },
+    });
+    const transport = (error: Error) => shopifyTransport(() => Promise.reject(error));
+
+    await expect(transport(throttling)('query A { shop { id } }')).resolves.toEqual({
+      status: 429,
+      retryAfterSeconds: 2,
+    });
+    await expect(transport(internal)('query A { shop { id } }')).resolves.toMatchObject({ status: 502 });
+    await expect(transport(graphqlError)('query A { shop { id } }')).resolves.toMatchObject({
+      status: 200,
+      body: { errors: [{ extensions: { code: 'THROTTLED' } }] },
+    });
+    await expect(transport(new TypeError('fetch failed'))('query A { shop { id } }')).rejects.toThrow('fetch failed');
+  });
+
+  it('reads a successful Response', async () => {
+    const transport = shopifyTransport(() => Promise.resolve(new Response(JSON.stringify({ data: { ok: true } }))));
+    await expect(transport('query A { shop { id } }')).resolves.toEqual({ status: 200, body: { data: { ok: true } } });
+  });
+});
