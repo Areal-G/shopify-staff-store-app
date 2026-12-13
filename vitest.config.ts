@@ -17,6 +17,16 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          // The checkout Function compiled to WebAssembly and run by Shopify's function runner.
+          name: 'function',
+          include: ['extensions/*/tests/**/*.wasm.test.ts'],
+          testTimeout: 20_000,
+          hookTimeout: 200_000,
+        },
+      },
+      {
+        extends: true,
+        test: {
           name: 'integration',
           include: ['test/integration/**/*.test.ts'],
           globalSetup: ['test/support/global-setup.ts'],
