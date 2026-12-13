@@ -1,0 +1,13 @@
+node_modules
+build
+.react-router
+.shopify
+coverage
+playwright-report
+test-results
+package-lock.json
+extensions/*/dist
+extensions/*/generated
+extensions/*/schema.graphql
+app/types/*.d.ts
+prisma/migrations
