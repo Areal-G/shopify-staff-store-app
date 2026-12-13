@@ -1,0 +1,67 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "shop": {
+        "localTime": {
+          "date": "2026-12-14"
+        }
+      },
+      "validation": {
+        "config": {
+          "jsonValue": {
+            "v": 99
+          }
+        }
+      },
+      "cart": {
+        "cost": {
+          "subtotalAmount": {
+            "amount": "60.00",
+            "currencyCode": "USD"
+          }
+        },
+        "buyerIdentity": {
+          "customer": null
+        },
+        "lines": [
+          {
+            "quantity": 1,
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "id": "gid://shopify/Product/3",
+                "title": "Logo Mug",
+                "inCollections": [
+                  {
+                    "collectionId": "gid://shopify/Collection/101",
+                    "isMember": false
+                  },
+                  {
+                    "collectionId": "gid://shopify/Collection/202",
+                    "isMember": false
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "validationAdd": {
+            "errors": [
+              {
+                "message": "Checkout is unavailable right now. Please try again in a few minutes.",
+                "target": "$.cart"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

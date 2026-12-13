@@ -11,3 +11,4 @@ extensions/*/generated
 extensions/*/schema.graphql
 app/types/*.d.ts
 prisma/migrations
+extensions/*/tests/fixtures

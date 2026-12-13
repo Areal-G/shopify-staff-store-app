@@ -1,0 +1,133 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "shop": {
+        "localTime": {
+          "date": "2026-12-14"
+        }
+      },
+      "validation": {
+        "config": {
+          "jsonValue": {
+            "v": 1,
+            "currency": "USD",
+            "groups": [
+              {
+                "tag": "b2b-gold",
+                "name": "B2B Gold",
+                "period": "MONTH",
+                "allowanceCents": null,
+                "maxQuantityPerProduct": 50,
+                "maxOrderValueCents": 500000
+              },
+              {
+                "tag": "staff",
+                "name": "Staff",
+                "period": "QUARTER",
+                "allowanceCents": 50000,
+                "maxQuantityPerProduct": 3,
+                "maxOrderValueCents": 30000
+              }
+            ],
+            "rules": [
+              {
+                "id": "rule-uniforms",
+                "name": "Staff uniforms",
+                "collectionIds": [
+                  "gid://shopify/Collection/101"
+                ],
+                "allowedTags": [
+                  "staff"
+                ],
+                "message": null
+              },
+              {
+                "id": "rule-wholesale",
+                "name": "Wholesale packs",
+                "collectionIds": [
+                  "gid://shopify/Collection/202"
+                ],
+                "allowedTags": [
+                  "b2b-gold",
+                  "staff"
+                ],
+                "message": "Wholesale packs are for trade accounts. Sign in with your trade account to buy {product}."
+              }
+            ]
+          }
+        }
+      },
+      "cart": {
+        "cost": {
+          "subtotalAmount": {
+            "amount": "350.00",
+            "currencyCode": "USD"
+          }
+        },
+        "buyerIdentity": {
+          "customer": {
+            "id": "gid://shopify/Customer/9001",
+            "hasTags": [
+              {
+                "tag": "b2b-gold",
+                "hasTag": false
+              },
+              {
+                "tag": "staff",
+                "hasTag": true
+              }
+            ],
+            "allowance": {
+              "jsonValue": {
+                "v": 1,
+                "groupTag": "staff",
+                "period": "QUARTER",
+                "periodKey": "2026-Q4",
+                "remainingCents": 50000,
+                "currency": "USD"
+              }
+            }
+          }
+        },
+        "lines": [
+          {
+            "quantity": 3,
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "id": "gid://shopify/Product/3",
+                "title": "Logo Mug",
+                "inCollections": [
+                  {
+                    "collectionId": "gid://shopify/Collection/101",
+                    "isMember": false
+                  },
+                  {
+                    "collectionId": "gid://shopify/Collection/202",
+                    "isMember": false
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "validationAdd": {
+            "errors": [
+              {
+                "message": "Staff orders are limited to $300.00. This cart is $350.00.",
+                "target": "$.cart"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

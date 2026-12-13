@@ -1,0 +1,92 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "shop": {
+        "localTime": {
+          "date": "2026-12-14"
+        }
+      },
+      "validation": {
+        "config": {
+          "jsonValue": {
+            "v": 1,
+            "currency": "USD",
+            "groups": [
+              {
+                "tag": "b2b-gold",
+                "name": "B2B Gold",
+                "period": "MONTH",
+                "allowanceCents": null,
+                "maxQuantityPerProduct": 50,
+                "maxOrderValueCents": 500000
+              },
+              {
+                "tag": "staff",
+                "name": "Staff",
+                "period": "QUARTER",
+                "allowanceCents": 50000,
+                "maxQuantityPerProduct": 3,
+                "maxOrderValueCents": 30000
+              }
+            ],
+            "rules": [
+              {
+                "id": "rule-uniforms",
+                "name": "Staff uniforms",
+                "collectionIds": [
+                  "gid://shopify/Collection/101"
+                ],
+                "allowedTags": [
+                  "staff"
+                ],
+                "message": null
+              },
+              {
+                "id": "rule-wholesale",
+                "name": "Wholesale packs",
+                "collectionIds": [
+                  "gid://shopify/Collection/202"
+                ],
+                "allowedTags": [
+                  "b2b-gold",
+                  "staff"
+                ],
+                "message": "Wholesale packs are for trade accounts. Sign in with your trade account to buy {product}."
+              }
+            ]
+          }
+        }
+      },
+      "cart": {
+        "cost": {
+          "subtotalAmount": {
+            "amount": "20.00",
+            "currencyCode": "USD"
+          }
+        },
+        "buyerIdentity": {
+          "customer": null
+        },
+        "lines": [
+          {
+            "quantity": 9,
+            "merchandise": {
+              "__typename": "CustomProduct"
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "validationAdd": {
+            "errors": []
+          }
+        }
+      ]
+    }
+  }
+}
