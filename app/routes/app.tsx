@@ -1,23 +1,62 @@
-import type { HeadersFunction, LoaderFunctionArgs } from 'react-router';
-import { Outlet, useLoaderData, useRouteError } from 'react-router';
+import { useEffect } from 'react';
+import type { HeadersFunction, LinksFunction, LoaderFunctionArgs } from 'react-router';
+import { Outlet, useLoaderData, useLocation, useNavigate, useRouteError } from 'react-router';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import { AppProvider } from '@shopify/shopify-app-react-router/react';
 
-import { authenticate } from '../shopify.server';
+import { DemoShell } from '../components/DemoShell';
+import { NAV_ITEMS } from '../components/nav';
+import { showToast } from '../lib/toast';
+import { requireAdmin } from '../services/context.server';
+import appStyles from '../styles/app.css?url';
+
+const POLARIS_URL = 'https://cdn.shopify.com/shopifycloud/polaris-2.js';
+
+export const links: LinksFunction = () => [{ rel: 'stylesheet', href: appStyles }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
-
-  return { apiKey: process.env.SHOPIFY_API_KEY ?? '' };
+  const { demo, shop } = await requireAdmin(request);
+  return { demo, apiKey: process.env.SHOPIFY_API_KEY ?? '', shopName: shop.domain };
 };
 
+/** A "toast" search parameter (set by a redirect after a save) is shown once, then dropped from the URL. */
+function useToastFromUrl() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const message = params.get('toast');
+    if (!message) return;
+    showToast(message);
+    params.delete('toast');
+    const search = params.toString();
+    void navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
+}
+
 export default function App() {
-  const { apiKey } = useLoaderData<typeof loader>();
+  const { demo, apiKey, shopName } = useLoaderData<typeof loader>();
+  useToastFromUrl();
+
+  if (demo) {
+    return (
+      <>
+        <script src={POLARIS_URL} />
+        <DemoShell shopName={shopName}>
+          <Outlet />
+        </DemoShell>
+      </>
+    );
+  }
 
   return (
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
-        <s-link href="/app">Home</s-link>
+        {NAV_ITEMS.map((item) => (
+          <s-link key={item.href} href={item.href}>
+            {item.label}
+          </s-link>
+        ))}
       </s-app-nav>
       <Outlet />
     </AppProvider>
