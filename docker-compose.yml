@@ -1,0 +1,21 @@
+# Local Postgres for development, demo mode and the integration tests.
+#   docker compose up -d --wait
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: staffstore
+      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_DB: staffstore
+    ports:
+      - '127.0.0.1:5442:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U staffstore -d staffstore']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:
