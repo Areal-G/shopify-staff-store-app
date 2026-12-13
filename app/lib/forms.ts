@@ -137,3 +137,29 @@ export function parseRuleForm(form: FormData, collectionsById: Map<string, strin
 }
 
 export type RuleInput = Extract<ReturnType<typeof parseRuleForm>, { ok: true }>['data'];
+
+export function parseEntryForm(form: FormData, currency: string) {
+  const schema = z.object({
+    direction: z.enum(['TOP_UP', 'ADD', 'REMOVE'], 'Choose what to do'),
+    amountCents: money(currency, 'The amount').refine((cents) => cents !== null && cents > 0, 'Enter an amount'),
+    note: z.string().max(300, 'Keep the note under 300 characters'),
+    idempotencyKey: z.string().min(8).max(64),
+  });
+  const parsed = schema.safeParse({
+    direction: text(form, 'direction'),
+    amountCents: text(form, 'amount'),
+    note: text(form, 'note'),
+    idempotencyKey: text(form, 'idempotencyKey'),
+  });
+  if (!parsed.success) return { ok: false, errors: fieldErrors(parsed.error) } as const;
+  const cents = parsed.data.amountCents ?? 0;
+  return {
+    ok: true,
+    data: {
+      kind: parsed.data.direction === 'TOP_UP' ? ('TOP_UP' as const) : ('ADJUSTMENT' as const),
+      amountCents: parsed.data.direction === 'REMOVE' ? -cents : cents,
+      note: parsed.data.note,
+      idempotencyKey: parsed.data.idempotencyKey,
+    },
+  } as const;
+}
