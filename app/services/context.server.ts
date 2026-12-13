@@ -1,0 +1,59 @@
+// Every admin page and action starts here: authenticate (or, in demo mode, skip Shopify), make sure the
+// shop row exists, and hand back an Admin API client with retries.
+
+import type { Shop } from '@prisma/client';
+import prisma from '../db.server';
+import { authenticate } from '../shopify.server';
+import { isValidTimeZone } from '../lib/time-zones';
+import { createAdminClient, shopifyTransport, type AdminClient } from './admin-client.server';
+import { fetchShopInfo } from './admin-operations.server';
+import { DEMO_SHOP_DOMAIN, demoAdminApi, isDemoMode } from './demo.server';
+
+export interface AppContext {
+  shop: Shop;
+  admin: AdminClient;
+  /** Written to the audit log: "admin:<Shopify user id>" or "admin:demo". */
+  actor: string;
+  demo: boolean;
+}
+
+function logRetry(event: { attempt: number; delayMs: number; reason: string; operation: string }) {
+  console.warn(`[admin-api] ${event.operation} ${event.reason}; retry ${event.attempt} in ${event.delayMs} ms`);
+}
+
+export function demoAdminClient(): AdminClient {
+  return createAdminClient(demoAdminApi().transport, { baseDelayMs: 50, onRetry: logRetry });
+}
+
+/** Creates the shop row on first use, and again after a reinstall, with currency and time zone from Shopify. */
+export async function ensureShop(domain: string, admin: AdminClient): Promise<Shop> {
+  const existing = await prisma.shop.findUnique({ where: { domain } });
+  if (existing && !existing.uninstalledAt) return existing;
+  const info = await fetchShopInfo(admin);
+  const timezone = isValidTimeZone(info.ianaTimezone) ? info.ianaTimezone : 'UTC';
+  return prisma.shop.upsert({
+    where: { domain },
+    create: { domain, currency: info.currencyCode, timezone },
+    update: { currency: info.currencyCode, timezone, uninstalledAt: null, installedAt: new Date() },
+  });
+}
+
+export async function requireAdmin(request: Request): Promise<AppContext> {
+  if (isDemoMode()) {
+    const admin = demoAdminClient();
+    return { shop: await ensureShop(DEMO_SHOP_DOMAIN, admin), admin, actor: 'admin:demo', demo: true };
+  }
+  const { admin, session, sessionToken } = await authenticate.admin(request);
+  const client = createAdminClient(shopifyTransport(admin.graphql), { onRetry: logRetry });
+  const user = sessionToken.sub ? `user-${sessionToken.sub}` : 'staff';
+  return { shop: await ensureShop(session.shop, client), admin: client, actor: `admin:${user}`, demo: false };
+}
+
+/**
+ * The Admin API for work that follows a webhook: the fake in demo mode, otherwise the offline session that
+ * authenticate.webhook found (none after an uninstall, and then nothing is pushed to Shopify).
+ */
+export function adminForWebhook(webhookAdmin: { graphql: Parameters<typeof shopifyTransport>[0] } | undefined) {
+  if (isDemoMode()) return demoAdminClient();
+  return webhookAdmin ? createAdminClient(shopifyTransport(webhookAdmin.graphql), { onRetry: logRetry }) : null;
+}

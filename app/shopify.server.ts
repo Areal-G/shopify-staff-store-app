@@ -2,13 +2,20 @@ import '@shopify/shopify-app-react-router/adapters/node';
 import { ApiVersion, AppDistribution, shopifyApp } from '@shopify/shopify-app-react-router/server';
 import { PrismaSessionStorage } from '@shopify/shopify-app-session-storage-prisma';
 import prisma from './db.server';
+import { assertDemoModeIsLocal, isDemoMode } from './services/demo.server';
+
+assertDemoModeIsLocal();
+
+// Demo mode never talks to Shopify, so it runs without the CLI's credentials. Webhooks are still
+// verified with HMAC against SHOPIFY_API_SECRET (the tests set their own).
+const demo = isDemoMode();
 
 const shopify = shopifyApp({
-  apiKey: process.env.SHOPIFY_API_KEY,
-  apiSecretKey: process.env.SHOPIFY_API_SECRET || '',
+  apiKey: process.env.SHOPIFY_API_KEY || (demo ? 'demo-api-key' : undefined),
+  apiSecretKey: process.env.SHOPIFY_API_SECRET || (demo ? 'demo-api-secret' : ''),
   apiVersion: ApiVersion.October26,
   scopes: process.env.SCOPES?.split(','),
-  appUrl: process.env.SHOPIFY_APP_URL || '',
+  appUrl: process.env.SHOPIFY_APP_URL || (demo ? 'http://localhost:3000' : ''),
   authPathPrefix: '/auth',
   sessionStorage: new PrismaSessionStorage(prisma),
   distribution: AppDistribution.AppStore,
