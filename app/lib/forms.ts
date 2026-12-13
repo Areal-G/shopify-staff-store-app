@@ -1,7 +1,7 @@
 // Reading admin forms: every field arrives as a string; errors come back per field for the UI.
 
 import { z } from 'zod';
-import { decimalToMinor } from '../../shared/money';
+import { decimalToMinor, minorDigits } from '../../shared/money';
 import { PERIODS } from '../../shared/periods';
 
 export type FieldErrors = Record<string, string>;
@@ -26,9 +26,14 @@ const text = (form: FormData, name: string) => {
 const money = (currency: string, label: string) =>
   z.string().transform((value, context) => {
     if (value === '') return null;
-    const cents = decimalToMinor(value.replace(/[$,\s]/g, ''), currency);
-    if (cents === null || cents < 0) {
-      context.addIssue({ code: 'custom', message: `${label} must be an amount like 500.00` });
+    const plain = value.replace(/[$,\s]/g, '');
+    const digits = minorDigits(currency);
+    // Typed amounts are never rounded: 12.345 dollars is a mistake to point out, not to fix.
+    const pattern = digits === 0 ? /^\d+$/ : new RegExp(`^\\d+(\\.\\d{1,${String(digits)}})?$`);
+    const cents = pattern.test(plain) ? decimalToMinor(plain, currency) : null;
+    if (cents === null) {
+      const example = digits === 0 ? '500' : `500.${'0'.repeat(digits)}`;
+      context.addIssue({ code: 'custom', message: `${label} must be an amount like ${example}` });
       return z.NEVER;
     }
     return cents;

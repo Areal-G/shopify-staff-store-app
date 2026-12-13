@@ -268,6 +268,14 @@ export async function issueGroupStoreCredit(
       continue;
     }
     const customerId = employee.customerId;
+    const failedBefore = await prisma.ledgerEntry.count({
+      where: {
+        employeeId: employee.id,
+        periodKey: balance.periodKey,
+        kind: 'CREDIT_ISSUED',
+        storeCreditStatus: 'FAILED',
+      },
+    });
     let entryId: string;
     try {
       const entry = await prisma.ledgerEntry.create({
@@ -279,7 +287,9 @@ export async function issueGroupStoreCredit(
           amountCents: amount,
           currency: shop.currency,
           actor,
-          idempotencyKey: `credit:${employee.id}:${balance.periodKey}:${balance.summary.creditIssuedCents}`,
+          // Unique per amount already issued and per earlier failed attempt, so two runs at once issue once
+          // but a retry after a confirmed failure is allowed.
+          idempotencyKey: `credit:${employee.id}:${balance.periodKey}:${String(balance.summary.creditIssuedCents)}:${String(failedBefore)}`,
           storeCreditStatus: 'PENDING',
         },
       });
