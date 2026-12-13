@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.ico binary
 *.png binary
+app/types/*.d.ts linguist-generated=true
+extensions/*/schema.graphql linguist-generated=true
