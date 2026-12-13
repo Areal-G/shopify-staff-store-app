@@ -1,7 +1,7 @@
 // The mandatory privacy webhooks (customers/data_request, customers/redact, shop/redact).
 // Shopify expects a 200 quickly and the work done within 30 days; here it is done at once.
 
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { audit } from './audit.server';
 import { customerGid, processOnce, type Delivery, type WebhookOutcome } from './webhooks.server';
 
@@ -108,7 +108,7 @@ export async function handleCustomerRedact(
     await tx.ledgerEntry.updateMany({ where: { employeeId: employee.id }, data: { note: null } });
     await tx.auditEvent.updateMany({
       where: { shopDomain: shop.domain, subjectType: 'employee', subjectId: employee.id },
-      data: { summary: 'Details removed at the customer’s request', detail: undefined },
+      data: { summary: 'Details removed at the customer’s request', detail: Prisma.DbNull },
     });
     await tx.dataRequest.deleteMany({
       where: { shopDomain: shop.domain, customerId: employee.customerId ?? '__none__' },
