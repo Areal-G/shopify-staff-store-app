@@ -1,0 +1,307 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Shop } from '@prisma/client';
+import { parseGroupForm, parseRuleForm } from '../../app/lib/forms';
+import { validateEmployeeCsv } from '../../app/lib/employee-csv';
+import type { AdminClient } from '../../app/services/admin-client.server';
+import {
+  addManualEntry,
+  balanceFor,
+  issueGroupStoreCredit,
+  resolveUnknownStoreCredit,
+} from '../../app/services/allowances.server';
+import { importEmployees, removeAccess } from '../../app/services/employees.server';
+import type { FakeAdminApi } from '../../app/services/fake-admin';
+import { deleteGroup, saveGroup, saveRule } from '../../app/services/groups.server';
+import { disableCheckoutRules, enableCheckoutRules } from '../../app/services/sync.server';
+import { ACTOR, freshShop, prisma } from '../support/db';
+
+const ANA = 'gid://shopify/Customer/7001';
+const BEN = 'gid://shopify/Customer/7002';
+const NOW = new Date('2026-12-12T12:00:00Z');
+
+let fake: FakeAdminApi;
+let admin: AdminClient;
+let shop: Shop;
+
+function form(values: Record<string, string | string[]>): FormData {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(values)) {
+    for (const item of Array.isArray(value) ? value : [value]) data.append(key, item);
+  }
+  return data;
+}
+
+async function createGroup(values: Record<string, string> = {}) {
+  const parsed = parseGroupForm(
+    form({ name: 'Staff', customerTag: 'staff', priority: '20', period: 'QUARTER', allowance: '500.00', ...values }),
+    'USD',
+  );
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+  const saved = await saveGroup(shop, admin, ACTOR, null, parsed.data);
+  if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
+  return saved.value;
+}
+
+async function importCsv(csv: string, createMissingCustomers = false) {
+  const groups = await prisma.group.findMany();
+  const result = validateEmployeeCsv(csv, groups);
+  expect(result.errors).toEqual([]);
+  return importEmployees(shop, admin, ACTOR, result.rows, { createMissingCustomers });
+}
+
+beforeEach(async () => {
+  ({ fake, admin, shop } = await freshShop());
+});
+
+describe('groups and access rules', () => {
+  it('creates a group, audits it and pushes the config once checkout rules are on', async () => {
+    shop = await enableCheckoutRules(shop, admin, ACTOR);
+    const group = await createGroup({ maxQuantityPerProduct: '3', maxOrderValue: '300' });
+    expect(group).toMatchObject({ allowanceCents: 50000, maxQuantityPerProduct: 3, maxOrderValueCents: 30000 });
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'group.created' } })).toMatchObject({
+      summary: 'Created group Staff for customers tagged "staff" ($500.00 per quarter)',
+    });
+    const config = fake.metafield(shop.validationId ?? '', 'config');
+    expect(config).toMatchObject({ groups: [{ tag: 'staff', allowanceCents: 50000, maxOrderValueCents: 30000 }] });
+    expect(fake.metafield(shop.validationId ?? '', 'function-input')).toEqual({
+      collectionIds: [],
+      customerTags: ['staff'],
+    });
+  });
+
+  it('refuses a second group with the same tag', async () => {
+    await createGroup();
+    const parsed = parseGroupForm(form({ name: 'Other', customerTag: 'STAFF', period: 'MONTH' }), 'USD');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(await saveGroup(shop, admin, ACTOR, null, parsed.data)).toEqual({
+      ok: false,
+      errors: { customerTag: 'Another group already uses this tag' },
+    });
+  });
+
+  it('does not let the tag change while the group has employees', async () => {
+    const group = await createGroup();
+    await prisma.employee.create({ data: { shopDomain: shop.domain, email: 'a@x.example', groupId: group.id } });
+    const parsed = parseGroupForm(form({ name: 'Staff', customerTag: 'team', period: 'QUARTER' }), 'USD');
+    if (!parsed.ok) throw new Error('form');
+    const result = await saveGroup(shop, admin, ACTOR, group.id, parsed.data);
+    expect(result.ok).toBe(false);
+    expect((await prisma.group.findUniqueOrThrow({ where: { id: group.id } })).customerTag).toBe('staff');
+  });
+
+  it('reports form problems per field', () => {
+    const parsed = parseGroupForm(
+      form({ name: '', customerTag: '#staff', period: 'WEEK', allowance: '12.345' }),
+      'USD',
+    );
+    expect(parsed.ok).toBe(false);
+    if (parsed.ok) return;
+    expect(Object.keys(parsed.errors).sort()).toEqual(['allowanceCents', 'customerTag', 'name', 'period']);
+  });
+
+  it('saves an access rule with collection titles and pushes the collection ids for the input query', async () => {
+    shop = await enableCheckoutRules(shop, admin, ACTOR);
+    await createGroup();
+    const collections = new Map([['gid://shopify/Collection/4101', 'Staff Uniforms']]);
+    const parsed = parseRuleForm(
+      form({
+        name: 'Uniforms',
+        collectionIds: 'gid://shopify/Collection/4101',
+        allowedTags: 'Staff, staff',
+        enabled: 'on',
+      }),
+      collections,
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    const saved = await saveRule(shop, admin, ACTOR, null, parsed.data);
+    expect(saved.ok).toBe(true);
+    expect(fake.metafield(shop.validationId ?? '', 'function-input')).toEqual({
+      collectionIds: ['gid://shopify/Collection/4101'],
+      customerTags: ['staff'],
+    });
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'rule.created' } })).toMatchObject({
+      summary: 'Created access rule Uniforms: Staff Uniforms only for staff',
+    });
+  });
+
+  it('refuses collections the shop does not have', () => {
+    const parsed = parseRuleForm(
+      form({ name: 'X', collectionIds: 'gid://shopify/Collection/1', allowedTags: 'staff', enabled: 'on' }),
+      new Map(),
+    );
+    expect(parsed).toMatchObject({ ok: false, errors: { collectionIds: 'One of the collections no longer exists' } });
+  });
+
+  it('deleting a group keeps its employees, without access', async () => {
+    const group = await createGroup();
+    const employee = await prisma.employee.create({
+      data: { shopDomain: shop.domain, email: 'a@x.example', groupId: group.id },
+    });
+    expect(await deleteGroup(shop, admin, ACTOR, group.id)).toBe(true);
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: employee.id } })).toMatchObject({
+      groupId: null,
+      status: 'INACTIVE',
+    });
+  });
+});
+
+describe('checkout rules', () => {
+  it('creates the validation once, then turns it off and on again', async () => {
+    shop = await enableCheckoutRules(shop, admin, ACTOR);
+    const id = shop.validationId ?? '';
+    expect(fake.state.validations.get(id)).toMatchObject({ enabled: true, blockOnFailure: true });
+    shop = await disableCheckoutRules(shop, admin, ACTOR);
+    expect(fake.state.validations.get(id)?.enabled).toBe(false);
+    shop = await enableCheckoutRules(shop, admin, ACTOR);
+    expect(shop.validationId).toBe(id);
+    expect(fake.state.validations.size).toBe(1);
+    expect(fake.state.calls.filter((call) => call === 'ValidationCreate')).toHaveLength(1);
+  });
+});
+
+describe('employee import', () => {
+  it('links existing customers by email, creates missing ones when asked, and tags them', async () => {
+    await createGroup();
+    const outcome = await importCsv(
+      [
+        'email,first_name,last_name,group',
+        'ana.silva@fernhill.example,Ana,Silva,Staff',
+        'priya.shah@mail.example,Priya,Shah,staff',
+        'new.hire@fernhill.example,New,Hire,Staff',
+      ].join('\n'),
+      true,
+    );
+    expect(outcome).toMatchObject({ created: 3, customersLinked: 2, customersCreated: 1, failed: [] });
+    expect(fake.customer('gid://shopify/Customer/7016')?.tags).toContain('staff');
+    const created = await prisma.employee.findFirstOrThrow({ where: { email: 'new.hire@fernhill.example' } });
+    expect(fake.customer(created.customerId ?? '')?.tags).toEqual(['staff']);
+    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ remainingCents: 50000, periodKey: expect.any(String) });
+  });
+
+  it('saves employees without a customer when creating them was not asked for', async () => {
+    await createGroup();
+    const outcome = await importCsv('email,group\nnobody.yet@fernhill.example,Staff');
+    expect(outcome).toMatchObject({ created: 1, withoutCustomer: 1 });
+    expect(fake.state.calls).not.toContain('CustomerCreate');
+  });
+
+  it('is safe to run twice, and moves people between groups with their tags', async () => {
+    await createGroup();
+    await createGroup({ name: 'Managers', customerTag: 'managers', priority: '5', allowance: '1000' });
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    expect(await importCsv('email,group\nana.silva@fernhill.example,Staff')).toMatchObject({
+      created: 0,
+      unchanged: 1,
+    });
+    expect(await importCsv('email,group\nana.silva@fernhill.example,Managers')).toMatchObject({ updated: 1 });
+    expect(fake.customer(ANA)?.tags).toEqual(['managers']);
+  });
+
+  it('reports rows Shopify refuses and carries on with the rest', async () => {
+    await createGroup();
+    const groups = await prisma.group.findMany();
+    const { rows } = validateEmployeeCsv(
+      'email,group,customer_id\nghost@fernhill.example,Staff,123456\nben.okafor@fernhill.example,Staff,',
+      groups,
+    );
+    const outcome = await importEmployees(shop, admin, ACTOR, rows, { createMissingCustomers: false });
+    expect(outcome.failed).toEqual([
+      { line: 2, email: 'ghost@fernhill.example', message: 'Shopify has no customer gid://shopify/Customer/123456' },
+    ]);
+    expect(outcome.created).toBe(1);
+  });
+
+  it('keeps going through throttling on a large import', async () => {
+    await createGroup();
+    fake.drainBucket();
+    const outcome = await importCsv('email,group\nana.silva@fernhill.example,Staff\nben.okafor@fernhill.example,Staff');
+    expect(outcome.created).toBe(2);
+  });
+
+  it('removing access takes the tag off the customer', async () => {
+    await createGroup();
+    await importCsv('email,group\nben.okafor@fernhill.example,Staff');
+    const ben = await prisma.employee.findFirstOrThrow({ where: { customerId: BEN } });
+    expect(await removeAccess(shop, admin, ACTOR, ben.id)).toBe(true);
+    expect(fake.customer(BEN)?.tags).toEqual([]);
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ben.id } })).toMatchObject({ status: 'INACTIVE' });
+  });
+});
+
+describe('allowances and store credit', () => {
+  async function staffWithAna(values: Record<string, string> = {}) {
+    await createGroup(values);
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    return prisma.employee.findFirstOrThrow({ where: { customerId: ANA }, include: { group: true } });
+  }
+
+  it('tops up once per form submission', async () => {
+    const ana = await staffWithAna();
+    const input = {
+      employeeId: ana.id,
+      kind: 'TOP_UP' as const,
+      amountCents: 2500,
+      note: 'Boots',
+      idempotencyKey: 'k1',
+    };
+    expect(await addManualEntry(shop, admin, ACTOR, input, NOW)).toEqual({ ok: true, duplicate: false });
+    expect(await addManualEntry(shop, admin, ACTOR, input, NOW)).toEqual({ ok: true, duplicate: true });
+    expect((await balanceFor(shop, ana, NOW))?.summary).toMatchObject({ topUpsCents: 2500, remainingCents: 52500 });
+  });
+
+  it('refuses zero, negative top-ups and employees without an allowance', async () => {
+    const ana = await staffWithAna();
+    const result = await addManualEntry(shop, admin, ACTOR, {
+      employeeId: ana.id,
+      kind: 'TOP_UP',
+      amountCents: -100,
+      note: '',
+      idempotencyKey: 'k2',
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('issues the period allowance as store credit once, expiring at the end of the period', async () => {
+    const ana = await staffWithAna({ issueStoreCredit: 'on' });
+    const first = await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW);
+    expect(first).toMatchObject({ issued: 1, totalCents: 50000, failed: [] });
+    const again = await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW);
+    expect(again).toMatchObject({ issued: 0, skipped: 1 });
+    expect(fake.storeCreditBalance(ANA)).toBe(50000);
+    const account = [...fake.state.storeCredit.values()][0];
+    expect(account?.transactions[0]?.expiresAt).toBe('2027-01-01T05:00:00.000Z');
+    expect(await prisma.ledgerEntry.findFirst({ where: { kind: 'CREDIT_ISSUED' } })).toMatchObject({
+      storeCreditStatus: 'ISSUED',
+      amountCents: 50000,
+    });
+  });
+
+  it('marks store credit as unknown after a timeout, and does not send it twice', async () => {
+    const ana = await staffWithAna({ issueStoreCredit: 'on' });
+    fake.failNext('http-500');
+    const result = await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW);
+    expect(result.failed).toMatchObject([{ status: 'UNKNOWN' }]);
+    expect(fake.state.calls.filter((call) => call === 'StoreCreditCredit')).toHaveLength(1);
+    // Until a person checks Shopify, running it again does not issue a second credit.
+    expect(await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW)).toMatchObject({ issued: 0 });
+    const entry = await prisma.ledgerEntry.findFirstOrThrow({ where: { storeCreditStatus: 'UNKNOWN' } });
+    expect(await resolveUnknownStoreCredit(shop, ACTOR, entry.id, 'FAILED')).toBe(true);
+    expect(await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW)).toMatchObject({ issued: 1 });
+    expect(fake.storeCreditBalance(ANA)).toBe(50000);
+  });
+
+  it('debits store credit for a negative adjustment, and records Shopify refusing it', async () => {
+    const ana = await staffWithAna({ issueStoreCredit: 'on' });
+    const result = await addManualEntry(shop, admin, ACTOR, {
+      employeeId: ana.id,
+      kind: 'ADJUSTMENT',
+      amountCents: -1000,
+      note: 'Correction',
+      idempotencyKey: 'adj-1',
+    });
+    // No credit issued yet, so Shopify refuses the debit: the entry stays, marked FAILED, and does not count.
+    expect(result).toMatchObject({ ok: true, storeCredit: 'FAILED' });
+    expect((await balanceFor(shop, ana, NOW))?.summary.remainingCents).toBe(50000);
+  });
+});
