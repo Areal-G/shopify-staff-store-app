@@ -1,17 +1,11 @@
 import type { ActionFunctionArgs } from 'react-router';
 import { authenticate } from '../shopify.server';
-import db from '../db.server';
+import { respond } from '../services/webhook-response.server';
+import { handleAppUninstalled } from '../services/webhooks.server';
 
+// app/uninstalled can arrive more than once and after the sessions are gone; the handler copes with both.
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { shop, session, topic } = await authenticate.webhook(request);
-
-  console.log(`Received ${topic} webhook for ${shop}`);
-
-  // Webhook requests can trigger multiple times and after an app has already been uninstalled.
-  // If this webhook already ran, the session may have been deleted previously.
-  if (session) {
-    await db.session.deleteMany({ where: { shop } });
-  }
-
-  return new Response();
+  const context = await authenticate.webhook(request);
+  const delivery = { id: context.eventId ?? context.webhookId, shop: context.shop, topic: 'app/uninstalled' };
+  return respond(delivery, await handleAppUninstalled(delivery));
 };
