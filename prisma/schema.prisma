@@ -29,3 +29,191 @@ model Session {
 
   @@index([shop])
 }
+
+// One row per installed store. Everything else hangs off the shop domain.
+model Shop {
+  domain            String    @id
+  // ISO 4217 code of the shop's currency; money in this app is in its minor units.
+  currency          String    @default("USD")
+  // IANA time zone of the shop. Allowance periods start at local midnight.
+  timezone          String    @default("UTC")
+  // The checkout validation that runs our Function (gid://shopify/Validation/...).
+  validationId      String?
+  validationEnabled Boolean   @default(false)
+  // Bumped on every change to groups or rules; the Function config carries it.
+  configVersion     Int       @default(0)
+  configSyncedAt    DateTime?
+  installedAt       DateTime  @default(now())
+  uninstalledAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  groups       Group[]
+  accessRules  AccessRule[]
+  employees    Employee[]
+  ledger       LedgerEntry[]
+  auditEvents  AuditEvent[]
+  dataRequests DataRequest[]
+}
+
+enum AllowancePeriod {
+  MONTH
+  QUARTER
+  YEAR
+}
+
+// A customer group, identified in Shopify by a customer tag ("staff", "b2b-gold").
+model Group {
+  id                    String          @id @default(cuid())
+  shopDomain            String
+  name                  String
+  customerTag           String
+  // Lower wins when a customer carries the tags of several groups.
+  priority              Int             @default(100)
+  // Spending allowance per period, in minor units. Null means no spend cap.
+  allowanceCents        Int?
+  period                AllowancePeriod @default(QUARTER)
+  // Issue the allowance as Shopify store credit that expires at the end of the period.
+  issueStoreCredit      Boolean         @default(false)
+  maxQuantityPerProduct Int?
+  maxOrderValueCents    Int?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  shop      Shop       @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([shopDomain, customerTag])
+  @@unique([shopDomain, name])
+}
+
+// Products in these collections can only be bought by customers carrying one of the allowed tags.
+model AccessRule {
+  id          String   @id @default(cuid())
+  shopDomain  String
+  name        String
+  // [{ "id": "gid://shopify/Collection/1", "title": "Staff uniforms" }]
+  collections Json
+  allowedTags String[]
+  // Shown at checkout instead of the default message.
+  message     String?
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  shop Shop @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
+
+  @@index([shopDomain])
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  // The customer no longer carries a group tag: no access, no allowance.
+  INACTIVE
+  // Personal data removed after a customers/redact request.
+  REDACTED
+}
+
+model Employee {
+  id         String         @id @default(cuid())
+  shopDomain String
+  email      String?
+  firstName  String?
+  lastName   String?
+  // gid://shopify/Customer/...
+  customerId String?
+  tags       String[]
+  groupId    String?
+  status     EmployeeStatus @default(ACTIVE)
+  redactedAt DateTime?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  shop   Shop          @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
+  group  Group?        @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  ledger LedgerEntry[]
+
+  @@unique([shopDomain, email])
+  @@unique([shopDomain, customerId])
+  @@index([shopDomain, groupId])
+}
+
+enum LedgerKind {
+  // Store credit issued in Shopify for the period's allowance. A record only: the allowance itself
+  // comes from the group, so this kind does not change what is left.
+  CREDIT_ISSUED
+  TOP_UP
+  SPEND
+  REFUND
+  ADJUSTMENT
+}
+
+// Append-only. What an employee has left in a period is the group's allowance plus the sum of
+// the period's entries (CREDIT_ISSUED excluded); see app/lib/allowance.ts.
+model LedgerEntry {
+  id                       String     @id @default(cuid())
+  shopDomain               String
+  employeeId               String
+  periodKey                String
+  kind                     LedgerKind
+  // Signed minor units: positive adds to what is left, negative uses it.
+  amountCents              Int
+  currency                 String
+  orderId                  String?
+  orderName                String?
+  storeCreditTransactionId String?
+  note                     String?
+  actor                    String
+  // Makes every write safe to repeat: order spend, refunds, credit and top-ups each carry one.
+  idempotencyKey           String
+  createdAt                DateTime   @default(now())
+
+  shop     Shop     @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([shopDomain, idempotencyKey])
+  @@index([employeeId, periodKey])
+}
+
+model AuditEvent {
+  id          String   @id @default(cuid())
+  shopDomain  String
+  // "admin:<user>", "webhook:orders/create", "import", "system"
+  actor       String
+  // "group.created", "employee.topped_up", "order.recorded", ...
+  action      String
+  subjectType String
+  subjectId   String?
+  summary     String
+  detail      Json?
+  createdAt   DateTime @default(now())
+
+  shop Shop @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
+
+  @@index([shopDomain, createdAt])
+}
+
+// Each webhook delivery is recorded in the same transaction as its effect, so a redelivery is a no-op.
+model WebhookDelivery {
+  // X-Shopify-Event-Id when present (one event, however many deliveries), else X-Shopify-Webhook-Id.
+  id         String   @id
+  shopDomain String
+  topic      String
+  receivedAt DateTime @default(now())
+
+  @@index([shopDomain])
+}
+
+// customers/data_request: what we hold on the customer, kept for the store owner to download.
+model DataRequest {
+  id         String   @id @default(cuid())
+  shopDomain String
+  requestId  String
+  customerId String?
+  payload    Json
+  createdAt  DateTime @default(now())
+
+  shop Shop @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
+
+  @@unique([shopDomain, requestId])
+}
