@@ -17,12 +17,13 @@
     "prisma": "prisma",
     "graphql-codegen": "graphql-codegen",
     "vite": "vite",
-    "typecheck": "react-router typegen && tsc --noEmit",
+    "typecheck": "npm run typegen -w extensions/staff-store-validation && react-router typegen && tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run --project unit",
-    "test:integration": "vitest run --project integration"
+    "test:integration": "vitest run --project integration",
+    "test:function": "vitest run --project function"
   },
   "engines": {
     "node": ">=22.12"
@@ -52,6 +53,7 @@
     "@shopify/api-codegen-preset": "3.0.1",
     "@shopify/cli": "5.2.4",
     "@shopify/polaris-types": "2.0.0",
+    "@shopify/shopify-function-test-helpers": "1.1.1",
     "@types/node": "24.19.5",
     "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",

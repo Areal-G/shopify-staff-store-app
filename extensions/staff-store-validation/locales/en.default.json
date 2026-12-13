@@ -1,0 +1,4 @@
+{
+  "name": "Staff store rules",
+  "description": "Blocks checkouts that break the staff store's access rules, order limits or spending allowances."
+}

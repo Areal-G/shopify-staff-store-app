@@ -1,0 +1,30 @@
+{
+  "name": "staff-store-validation",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typegen": "graphql-codegen --config package.json",
+    "build": "shopify app function build",
+    "preview": "shopify app function run",
+    "fixtures": "tsx tests/write-fixtures.ts"
+  },
+  "dependencies": {
+    "@shopify/shopify_function": "2.0.1"
+  },
+  "codegen": {
+    "schema": "schema.graphql",
+    "documents": "src/*.graphql",
+    "generates": {
+      "./generated/api.ts": {
+        "plugins": [
+          "typescript",
+          "typescript-operations"
+        ]
+      }
+    },
+    "config": {
+      "omitOperationSuffix": true
+    }
+  }
+}

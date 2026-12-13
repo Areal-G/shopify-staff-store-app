@@ -1,0 +1,48 @@
+query CartValidationsGenerateRunInput($collectionIds: [ID!], $customerTags: [String!]) {
+  shop {
+    localTime {
+      date
+    }
+  }
+  validation {
+    config: metafield(namespace: "$app:staff-store", key: "config") {
+      jsonValue
+    }
+  }
+  cart {
+    cost {
+      subtotalAmount {
+        amount
+        currencyCode
+      }
+    }
+    buyerIdentity {
+      customer {
+        id
+        hasTags(tags: $customerTags) {
+          tag
+          hasTag
+        }
+        allowance: metafield(namespace: "$app:staff-store", key: "allowance") {
+          jsonValue
+        }
+      }
+    }
+    lines {
+      quantity
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          product {
+            id
+            title
+            inCollections(ids: $collectionIds) {
+              collectionId
+              isMember
+            }
+          }
+        }
+      }
+    }
+  }
+}
