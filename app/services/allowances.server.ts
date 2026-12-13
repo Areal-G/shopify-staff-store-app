@@ -1,0 +1,359 @@
+// Balances, top-ups, store credit and the allowance snapshot each customer carries for the Function.
+
+import { Prisma, type Employee, type Group, type LedgerKind, type Shop } from '@prisma/client';
+import prisma from '../db.server';
+import { ALLOWANCE_KEY, METAFIELD_NAMESPACE, type AllowanceSnapshot } from '../../shared/function-config';
+import { formatMinorPlain } from '../../shared/money';
+import { checkManualAmount, storeCreditToIssue, summarizeAllowance, type AllowanceSummary } from '../lib/allowance';
+import { periodWindowAt, type PeriodWindow } from '../lib/time-zones';
+import { AdminApiError, type AdminClient } from './admin-client.server';
+import { creditStoreCredit, debitStoreCredit, setJsonMetafields } from './admin-operations.server';
+import { audit } from './audit.server';
+
+export function currentWindow(
+  shop: Pick<Shop, 'timezone'>,
+  group: Pick<Group, 'period'>,
+  now = new Date(),
+): PeriodWindow {
+  return periodWindowAt(now, shop.timezone, group.period);
+}
+
+export interface EmployeeBalance {
+  periodKey: string;
+  window: PeriodWindow;
+  summary: AllowanceSummary;
+}
+
+/** Current-period balances for many employees with one query. */
+export async function balancesFor(
+  shop: Shop,
+  employees: readonly (Pick<Employee, 'id'> & { group: Group | null })[],
+  now = new Date(),
+): Promise<Map<string, EmployeeBalance>> {
+  const windows = new Map<string, PeriodWindow>();
+  for (const employee of employees) {
+    if (employee.group) windows.set(employee.id, currentWindow(shop, employee.group, now));
+  }
+  if (windows.size === 0) return new Map();
+
+  const rows = await prisma.ledgerEntry.groupBy({
+    by: ['employeeId', 'periodKey', 'kind', 'storeCreditStatus'],
+    where: {
+      shopDomain: shop.domain,
+      employeeId: { in: [...windows.keys()] },
+      periodKey: { in: [...new Set([...windows.values()].map((window) => window.key))] },
+    },
+    _sum: { amountCents: true },
+  });
+
+  const balances = new Map<string, EmployeeBalance>();
+  for (const employee of employees) {
+    const window = windows.get(employee.id);
+    if (!window || !employee.group) continue;
+    const entries = rows
+      .filter((row) => row.employeeId === employee.id && row.periodKey === window.key)
+      .map((row) => ({
+        kind: row.kind,
+        amountCents: row._sum.amountCents ?? 0,
+        storeCreditStatus: row.storeCreditStatus,
+      }));
+    balances.set(employee.id, {
+      periodKey: window.key,
+      window,
+      summary: summarizeAllowance(employee.group.allowanceCents, entries),
+    });
+  }
+  return balances;
+}
+
+export async function balanceFor(shop: Shop, employee: Employee & { group: Group | null }, now = new Date()) {
+  return (await balancesFor(shop, [employee], now)).get(employee.id) ?? null;
+}
+
+/**
+ * Writes each employee's current-period snapshot to their customer record, where the checkout Function
+ * reads it. Only employees with a customer, an active status and a group with an allowance get one.
+ */
+export async function pushAllowanceSnapshots(
+  shop: Shop,
+  admin: AdminClient,
+  where: Prisma.EmployeeWhereInput = {},
+  now = new Date(),
+): Promise<number> {
+  const employees = await prisma.employee.findMany({
+    where: {
+      shopDomain: shop.domain,
+      status: 'ACTIVE',
+      customerId: { not: null },
+      group: { allowanceCents: { not: null } },
+      ...where,
+    },
+    include: { group: true },
+  });
+  const balances = await balancesFor(shop, employees, now);
+  const metafields = [];
+  for (const employee of employees) {
+    const balance = balances.get(employee.id);
+    if (!balance || !employee.group || !employee.customerId || balance.summary.remainingCents === null) continue;
+    const snapshot: AllowanceSnapshot = {
+      v: 1,
+      groupTag: employee.group.customerTag,
+      period: employee.group.period,
+      periodKey: balance.periodKey,
+      remainingCents: balance.summary.remainingCents,
+      currency: shop.currency,
+    };
+    metafields.push({
+      ownerId: employee.customerId,
+      namespace: METAFIELD_NAMESPACE,
+      key: ALLOWANCE_KEY,
+      value: snapshot,
+    });
+  }
+  await setJsonMetafields(admin, metafields);
+  return metafields.length;
+}
+
+/** Same as pushAllowanceSnapshots, but a failure is logged instead of failing the request that changed the data. */
+export async function pushSnapshotsQuietly(shop: Shop, admin: AdminClient | null, where: Prisma.EmployeeWhereInput) {
+  if (!admin) return;
+  try {
+    await pushAllowanceSnapshots(shop, admin, where);
+  } catch (error) {
+    console.error('[allowance] could not update the checkout snapshot', error);
+  }
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
+async function runStoreCredit(
+  entryId: string,
+  call: () => Promise<{ accountId: string }>,
+): Promise<{ status: 'ISSUED' | 'FAILED' | 'UNKNOWN'; message?: string }> {
+  try {
+    const result = await call();
+    await prisma.ledgerEntry.update({
+      where: { id: entryId },
+      data: { storeCreditStatus: 'ISSUED', storeCreditAccountId: result.accountId },
+    });
+    return { status: 'ISSUED' };
+  } catch (error) {
+    const unknown = error instanceof AdminApiError ? error.outcomeUnknown : true;
+    const status = unknown ? 'UNKNOWN' : 'FAILED';
+    await prisma.ledgerEntry.update({ where: { id: entryId }, data: { storeCreditStatus: status } });
+    return { status, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export type ManualEntryResult =
+  | { ok: true; duplicate: boolean; storeCredit?: 'ISSUED' | 'FAILED' | 'UNKNOWN'; message?: string }
+  | { ok: false; message: string };
+
+/**
+ * A top-up (positive) or an adjustment (either sign) for the current period. In a store credit group the
+ * same amount is credited or debited in Shopify. The idempotency key comes from the form, so a double
+ * submit records one entry.
+ */
+export async function addManualEntry(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  input: {
+    employeeId: string;
+    kind: 'TOP_UP' | 'ADJUSTMENT';
+    amountCents: number | null;
+    note: string;
+    idempotencyKey: string;
+  },
+  now = new Date(),
+): Promise<ManualEntryResult> {
+  const check = checkManualAmount(input.amountCents, input.kind);
+  if (!check.ok) return check;
+  const employee = await prisma.employee.findFirst({
+    where: { id: input.employeeId, shopDomain: shop.domain },
+    include: { group: true },
+  });
+  if (!employee?.group) return { ok: false, message: 'This employee is not in a group' };
+  if (employee.status !== 'ACTIVE') return { ok: false, message: 'This employee has no access at the moment' };
+  if (employee.group.allowanceCents === null)
+    return { ok: false, message: `${employee.group.name} has no allowance to top up` };
+
+  const useStoreCredit = employee.group.issueStoreCredit && employee.customerId !== null;
+  const window = currentWindow(shop, employee.group, now);
+  let entryId: string;
+  try {
+    entryId = await prisma.$transaction(async (tx) => {
+      const entry = await tx.ledgerEntry.create({
+        data: {
+          shopDomain: shop.domain,
+          employeeId: employee.id,
+          periodKey: window.key,
+          kind: input.kind,
+          amountCents: check.cents,
+          currency: shop.currency,
+          note: input.note.trim().slice(0, 300) || null,
+          actor,
+          idempotencyKey: `manual:${input.idempotencyKey}`,
+          storeCreditStatus: useStoreCredit ? 'PENDING' : null,
+        },
+      });
+      const verb = input.kind === 'TOP_UP' ? 'Topped up' : 'Adjusted';
+      await audit(tx, shop.domain, {
+        actor,
+        action: input.kind === 'TOP_UP' ? 'employee.topped_up' : 'employee.adjusted',
+        subjectType: 'employee',
+        subjectId: employee.id,
+        summary: `${verb} ${employee.email ?? 'employee'} by ${formatMinorPlain(check.cents, shop.currency)} for ${window.key}`,
+        detail: { amountCents: check.cents, periodKey: window.key, note: entry.note, storeCredit: useStoreCredit },
+      });
+      return entry.id;
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) return { ok: true, duplicate: true };
+    throw error;
+  }
+
+  let storeCredit: ManualEntryResult = { ok: true, duplicate: false };
+  if (useStoreCredit && employee.customerId) {
+    const customerId = employee.customerId;
+    const outcome = await runStoreCredit(entryId, () =>
+      check.cents > 0
+        ? creditStoreCredit(admin, customerId, check.cents, shop.currency, window.end)
+        : debitStoreCredit(admin, customerId, -check.cents, shop.currency),
+    );
+    storeCredit = { ok: true, duplicate: false, storeCredit: outcome.status, message: outcome.message };
+  }
+  await pushSnapshotsQuietly(shop, admin, { id: employee.id });
+  return storeCredit;
+}
+
+export interface IssueResult {
+  issued: number;
+  skipped: number;
+  failed: { employeeId: string; email: string | null; status: 'FAILED' | 'UNKNOWN'; message?: string }[];
+  totalCents: number;
+}
+
+/**
+ * Issues the current period's allowance as store credit to everyone in a store credit group who has not had
+ * it yet, expiring when the period ends. Safe to run again: each employee's entry for the period and
+ * amount is unique, and a raise mid-period issues only the difference.
+ */
+export async function issueGroupStoreCredit(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  groupId: string,
+  now = new Date(),
+): Promise<IssueResult> {
+  const group = await prisma.group.findFirst({ where: { id: groupId, shopDomain: shop.domain } });
+  if (!group?.issueStoreCredit || group.allowanceCents === null) {
+    return { issued: 0, skipped: 0, failed: [], totalCents: 0 };
+  }
+  const employees = await prisma.employee.findMany({
+    where: { shopDomain: shop.domain, groupId, status: 'ACTIVE' },
+    include: { group: true },
+    orderBy: { email: 'asc' },
+  });
+  const balances = await balancesFor(shop, employees, now);
+  const result: IssueResult = { issued: 0, skipped: 0, failed: [], totalCents: 0 };
+
+  for (const employee of employees) {
+    const balance = balances.get(employee.id);
+    const amount = balance ? storeCreditToIssue(balance.summary) : 0;
+    if (!balance || !employee.customerId || amount <= 0) {
+      result.skipped++;
+      continue;
+    }
+    const customerId = employee.customerId;
+    let entryId: string;
+    try {
+      const entry = await prisma.ledgerEntry.create({
+        data: {
+          shopDomain: shop.domain,
+          employeeId: employee.id,
+          periodKey: balance.periodKey,
+          kind: 'CREDIT_ISSUED',
+          amountCents: amount,
+          currency: shop.currency,
+          actor,
+          idempotencyKey: `credit:${employee.id}:${balance.periodKey}:${balance.summary.creditIssuedCents}`,
+          storeCreditStatus: 'PENDING',
+        },
+      });
+      entryId = entry.id;
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        result.skipped++;
+        continue;
+      }
+      throw error;
+    }
+    const outcome = await runStoreCredit(entryId, () =>
+      creditStoreCredit(admin, customerId, amount, shop.currency, balance.window.end),
+    );
+    if (outcome.status === 'ISSUED') {
+      result.issued++;
+      result.totalCents += amount;
+    } else {
+      result.failed.push({
+        employeeId: employee.id,
+        email: employee.email,
+        status: outcome.status,
+        message: outcome.message,
+      });
+    }
+  }
+
+  await audit(prisma, shop.domain, {
+    actor,
+    action: 'group.store_credit_issued',
+    subjectType: 'group',
+    subjectId: group.id,
+    summary:
+      `Issued ${formatMinorPlain(result.totalCents, shop.currency)} of store credit to ${result.issued} ` +
+      `${group.name} employee${result.issued === 1 ? '' : 's'}` +
+      (result.failed.length ? `; ${result.failed.length} need attention` : ''),
+    detail: {
+      issued: result.issued,
+      skipped: result.skipped,
+      failed: result.failed.length,
+      totalCents: result.totalCents,
+    },
+  });
+  return result;
+}
+
+/** After checking Shopify by hand, a person settles an entry whose store credit outcome was unknown. */
+export async function resolveUnknownStoreCredit(
+  shop: Shop,
+  actor: string,
+  entryId: string,
+  outcome: 'ISSUED' | 'FAILED',
+): Promise<boolean> {
+  const entry = await prisma.ledgerEntry.findFirst({
+    where: { id: entryId, shopDomain: shop.domain, storeCreditStatus: { in: ['UNKNOWN', 'PENDING'] } },
+  });
+  if (!entry) return false;
+  await prisma.$transaction(async (tx) => {
+    await tx.ledgerEntry.update({ where: { id: entry.id }, data: { storeCreditStatus: outcome } });
+    await audit(tx, shop.domain, {
+      actor,
+      action: 'store_credit.resolved',
+      subjectType: 'employee',
+      subjectId: entry.employeeId,
+      summary: `Marked a ${formatMinorPlain(entry.amountCents, shop.currency)} store credit entry as ${outcome === 'ISSUED' ? 'issued' : 'not issued'}`,
+    });
+  });
+  return true;
+}
+
+export const LEDGER_KIND_LABEL: Record<LedgerKind, string> = {
+  CREDIT_ISSUED: 'Store credit issued',
+  TOP_UP: 'Top-up',
+  SPEND: 'Order',
+  REFUND: 'Order cancelled',
+  ADJUSTMENT: 'Adjustment',
+};
