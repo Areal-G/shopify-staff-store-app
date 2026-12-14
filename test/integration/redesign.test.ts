@@ -15,7 +15,7 @@ import { importEmployees, undoImport } from '../../app/services/employees.server
 import type { FakeAdminApi } from '../../app/services/fake-admin';
 import { saveGroup } from '../../app/services/groups.server';
 import { runSettingsAction, settingsView } from '../../app/services/settings-page.server';
-import { currentMode, saveSettings, setupSteps } from '../../app/services/settings.server';
+import { currentMode, saveSettings, setupSteps, showSetupGuide } from '../../app/services/settings.server';
 import { enableCheckoutRules } from '../../app/services/sync.server';
 import { handleOrderCreated } from '../../app/services/webhooks.server';
 import { ACTOR, freshShop, prisma } from '../support/db';
@@ -231,6 +231,20 @@ describe('settings', () => {
     expect((await setupSteps(shop)).filter((step) => step.done).map((step) => step.key)).toEqual(['checkout']);
     await createGroup();
     expect((await setupSteps(shop)).filter((step) => step.done).map((step) => step.key)).toEqual(['group', 'checkout']);
+  });
+
+  it('keeps the guide away once every step was done, even after checkout rules are turned off', async () => {
+    await createGroup();
+    await prisma.accessRule.create({
+      data: { shopDomain: shop.domain, name: 'Uniforms', collections: [], allowedTags: ['staff'] },
+    });
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    shop = await prisma.shop.update({ where: { domain: shop.domain }, data: { previewTriedAt: NOW } });
+    expect((await showSetupGuide(shop)).show).toBe(false);
+
+    shop = await prisma.shop.update({ where: { domain: shop.domain }, data: { validationEnabled: false } });
+    expect(shop.setupDismissedAt).not.toBeNull();
+    expect((await showSetupGuide(shop)).show).toBe(false);
   });
 });
 

@@ -467,9 +467,12 @@ export async function seedDemoData(mode: 'seeded' | 'empty' | 'fresh', now = new
     when.today(11, 40),
     when.today(8, 40),
   );
+  // The demo store finished its setup guide when it last tried the preview, so the guide stays away even if
+  // someone turns checkout rules off.
+  const finished = when.at(0, 1, 9, 30);
   await prisma.shop.update({
     where: { domain: shop.domain },
-    data: { previewTriedAt: when.at(0, 1, 9, 30), setupDismissedAt: null },
+    data: { previewTriedAt: finished, setupDismissedAt: finished },
   });
 }
 

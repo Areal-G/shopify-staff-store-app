@@ -145,10 +145,16 @@ export async function setupSteps(shop: Shop): Promise<SetupStep[]> {
   ];
 }
 
-/** The guide shows until it is skipped or every step is done. */
+/**
+ * The guide shows until it is skipped or every step is done. Finishing it is recorded, so turning checkout
+ * rules off later, or deleting the last rule, does not bring a set-up store back to the guide.
+ */
 export async function showSetupGuide(shop: Shop): Promise<{ show: boolean; steps: SetupStep[] }> {
   const steps = await setupSteps(shop);
-  return { show: shop.setupDismissedAt === null && steps.some((step) => !step.done), steps };
+  if (shop.setupDismissedAt !== null) return { show: false, steps };
+  if (steps.some((step) => !step.done)) return { show: true, steps };
+  await prisma.shop.update({ where: { domain: shop.domain }, data: { setupDismissedAt: new Date() } });
+  return { show: false, steps };
 }
 
 export async function dismissSetupGuide(shop: Shop, actor: string): Promise<void> {
