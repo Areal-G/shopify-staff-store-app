@@ -1,9 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // End-to-end tests and screenshots run against the app in demo mode: a production build, the fake Admin
-// API and the local Postgres. Nothing talks to Shopify. Polaris and the fonts come from Shopify's CDN the
-// first time and are then served from e2e/.cache (see e2e/fixtures.ts), so later runs work offline.
+// API and their own database on the local Postgres (the demo resets it, so never the development one).
+// Nothing talks to Shopify. The font comes from Shopify's CDN the first time and is then served from
+// e2e/.cache (see e2e/fixtures.ts), so later runs work offline.
 const port = Number(process.env.E2E_PORT ?? 3100);
+const databaseUrl =
+  process.env.E2E_DATABASE_URL ?? 'postgresql://staffstore:local-dev-only@127.0.0.1:5442/staffstore_e2e';
 
 export default defineConfig({
   testDir: './e2e',
@@ -35,7 +38,7 @@ export default defineConfig({
   webServer: {
     command: 'node scripts/demo.mjs start',
     url: `http://127.0.0.1:${String(port)}/app`,
-    env: { PORT: String(port), SHOPIFY_APP_URL: `http://127.0.0.1:${String(port)}` },
+    env: { PORT: String(port), SHOPIFY_APP_URL: `http://127.0.0.1:${String(port)}`, DATABASE_URL: databaseUrl },
     reuseExistingServer: false,
     timeout: 120_000,
   },

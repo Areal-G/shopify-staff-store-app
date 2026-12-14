@@ -1,5 +1,5 @@
-// Shared setup for the browser tests: Shopify CDN files are cached on disk after the first download, and each
-// test can start from the demo data or from an empty shop.
+// Shared setup for the browser tests: Shopify CDN files (the Inter font) are cached on disk after the first
+// download, and each test can start from the demo data or from an empty shop.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,7 @@ interface CachedResponse {
   fetchedAt?: number;
 }
 
-/** polaris.js and app-bridge.js are not versioned in their URL, so a cached copy is fetched again after a week. */
+/** CDN files are not always versioned in their URL, so a cached copy is fetched again after a week. */
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function serveFromCache(page: Page): Promise<void> {
@@ -40,7 +40,7 @@ async function serveFromCache(page: Page): Promise<void> {
     try {
       response = await route.fetch();
     } catch (error) {
-      // Offline: an old copy is better than no Polaris at all.
+      // Offline: an old copy is better than none.
       if (cached) return serveCached(cached);
       throw error;
     }
@@ -57,7 +57,7 @@ async function serveFromCache(page: Page): Promise<void> {
   });
 }
 
-export const test = base.extend<{ demo: { reset: (mode?: 'seeded' | 'empty') => Promise<void> } }>({
+export const test = base.extend<{ demo: { reset: (mode?: 'seeded' | 'empty' | 'fresh') => Promise<void> } }>({
   page: async ({ page }, use) => {
     await serveFromCache(page);
     await use(page);
@@ -76,31 +76,13 @@ export const test = base.extend<{ demo: { reset: (mode?: 'seeded' | 'empty') => 
 
 export { expect };
 
-/**
- * Waits until the Polaris web components have upgraded (after polaris-2.js loads) and React has hydrated the
- * page, so a field filled now is not reset by hydration.
- */
-export async function polarisReady(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () => customElements.get('s-page') !== undefined && document.documentElement.dataset.hydrated === 'true',
-  );
+/** Waits until React has hydrated the page, so a field filled now is not reset by hydration. */
+async function pageReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => document.documentElement.dataset.hydrated === 'true');
 }
 
-/** The input inside a Polaris text, number or search field (Playwright's CSS reaches into shadow roots). */
-export function field(page: Page, name: string) {
-  return page.locator(
-    `s-text-field[name="${name}"] input, s-number-field[name="${name}"] input, s-search-field[name="${name}"] input, s-text-area[name="${name}"] textarea`,
-  );
-}
-
-export function select(page: Page, name: string) {
-  return page.locator(`s-select[name="${name}"] select`);
-}
-
-export function checkbox(page: Page, label: string) {
-  return page.locator(`s-checkbox[label="${label}"] input`);
-}
-
-export function button(page: Page, text: string | RegExp) {
-  return page.locator('s-button', { hasText: text });
+/** Opens an app page and waits for it to be interactive. */
+export async function open(page: Page, path: string): Promise<void> {
+  await page.goto(path);
+  await pageReady(page);
 }
