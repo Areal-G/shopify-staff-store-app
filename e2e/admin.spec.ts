@@ -81,6 +81,12 @@ test.describe('the demo store', () => {
     await page.getByRole('button', { name: 'Check again' }).click();
     await page.getByRole('button', { name: 'Import 2 people' }).click();
     await expect(page.getByRole('heading', { name: 'Imported pasted rows: 2 new, 0 updates' })).toBeVisible();
+
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'Undo import' }).click();
+    await expect(page.getByText('Import undone: 2 people back as before')).toBeVisible();
+    await open(page, '/app/employees?q=sam.lee');
+    await expect(page.getByText('sam.lee@mail.example')).toHaveCount(0);
   });
 
   test('the checkout preview shows what a shopper would be told', async ({ page }) => {
@@ -99,7 +105,12 @@ test.describe('the demo store', () => {
     await expect(page.getByText('Winter boots').first()).toBeVisible();
 
     await open(page, '/app/audit');
-    await expect(page.getByText(/Topped up Elena Rossi by \$40\.00/)).toBeVisible();
+    const topUp = page.locator('.row').filter({ hasText: /Topped up Elena Rossi by \$40\.00/ });
+    await expect(topUp).toBeVisible();
+    await topUp.getByRole('button', { name: 'Undo' }).click();
+    await expect(page.getByText('Undone', { exact: true })).toBeVisible();
+    await expect(page.getByText('Undid the $40.00 top-up for Elena Rossi')).toBeVisible();
+    await expect(topUp.getByRole('button', { name: 'Undo' })).toHaveCount(0);
   });
 
   test('switching checkout off in Settings shows on the overview', async ({ page }) => {
