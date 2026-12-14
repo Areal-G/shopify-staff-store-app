@@ -235,10 +235,10 @@ The app asks for these scopes: `read_customers`, `write_customers` (tags, metafi
 ## Running the tests
 
 ```sh
-npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (128)
-npm run test:function     # the compiled WebAssembly on cart fixtures, in Shopify's function runner (28)
-npm run test:integration  # Postgres + in-memory Admin API + signed webhooks (125)
-npm run test:e2e          # Playwright on demo mode, admin pages and theme blocks (10)
+npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (176)
+npm run test:function     # the compiled WebAssembly on cart fixtures, in Shopify's function runner (53)
+npm run test:integration  # Postgres + in-memory Admin API + signed webhooks (169)
+npm run test:e2e          # Playwright on demo mode, admin pages and theme blocks (11)
 npm run typecheck && npm run lint && npm run format:check
 ```
 
@@ -285,15 +285,15 @@ CI runs all of it on pull requests and pushes to `main`, and checks that the mig
 
 ## What is real and what is a stand-in
 
-| Real                                                                                           | Stand-in in demo mode and tests                                                                                                |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Shopify's React Router template, `authenticate.admin`, App Bridge, session storage in Postgres | Demo mode skips authentication (localhost only) and draws its own frame instead of the Shopify admin                           |
-| Webhook HMAC verification (`authenticate.webhook`)                                             | Tests sign requests with a test secret                                                                                         |
-| The Function, compiled to WebAssembly and run by Shopify's function runner                     | Checkout itself; the admin's checkout preview runs the same engine                                                             |
-| Every Admin GraphQL operation, validated against the 2026-10 schema with codegen               | `app/services/memory-admin`: answers the same operations from memory, with Shopify's cost-based throttling and its user errors |
-| Postgres and Prisma migrations                                                                 | —                                                                                                                              |
-| The theme blocks and the app proxy's signature check                                           | The browser tests serve the blocks from a stand-in shop; demo mode accepts proxy requests without a signature                  |
-| Emails written to the outbox and the audit log                                                 | No email provider: emails stay queued until one is plugged in                                                                  |
+| Real                                                                                           | Stand-in in demo mode and tests                                                                                                    |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Shopify's React Router template, `authenticate.admin`, App Bridge, session storage in Postgres | Demo mode skips authentication (localhost only) and draws its own frame instead of the Shopify admin                               |
+| Webhook HMAC verification (`authenticate.webhook`)                                             | Tests sign requests with a test secret                                                                                             |
+| The Function, compiled to WebAssembly and run by Shopify's function runner                     | Checkout itself; the admin's checkout preview runs the same engine                                                                 |
+| Every Admin GraphQL operation, validated against the 2026-10 schema with codegen               | `app/services/memory-admin`: answers the same operations from memory, with Shopify's cost-based throttling and its user errors     |
+| Postgres and Prisma migrations                                                                 | —                                                                                                                                  |
+| The theme blocks and the app proxy's signature check                                           | The browser tests serve the blocks from a stand-in shop in demo mode; the integration tests sign proxy requests with a test secret |
+| Emails written to the outbox and the audit log                                                 | No email provider: emails stay queued until one is plugged in                                                                      |
 
 ## Layout
 
