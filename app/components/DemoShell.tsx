@@ -1,10 +1,12 @@
-// The frame around the app in demo mode, standing in for the Shopify admin: a side menu where the admin
-// would show the app's navigation, a bar that says this is a demo, and toasts.
+// The frame around the app in demo mode, standing in for a store's admin: a dark top bar, the store's side
+// menu with the app's pages under Apps, and toasts. On a phone the side menu folds behind a menu button and the
+// app's pages become a row of tabs.
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink, useNavigate } from 'react-router';
+import { Link, NavLink, useLocation } from 'react-router';
 import { DEMO_TOAST_EVENT } from '../lib/toast';
-import { NAV_ITEMS } from './nav';
+import { NAV_ITEMS, isNavActive } from './nav';
+import { Icon, type IconName } from './ui';
 
 interface Toast {
   id: number;
@@ -12,34 +14,24 @@ interface Toast {
   isError: boolean;
 }
 
+// The store's own menu. These are pictures of the admin around the app, so they go nowhere.
+const STORE_LINKS: { icon: IconName; label: string; badge?: string }[] = [
+  { icon: 'home', label: 'Home' },
+  { icon: 'orders', label: 'Orders', badge: '14' },
+  { icon: 'products', label: 'Products' },
+  { icon: 'customers', label: 'Customers' },
+  { icon: 'content', label: 'Content' },
+  { icon: 'analytics', label: 'Analytics' },
+  { icon: 'marketing', label: 'Marketing' },
+  { icon: 'discounts', label: 'Discounts' },
+];
+
 export function DemoShell({ shopName, children }: { shopName: string; children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const navigate = useNavigate();
-
-  // In the Shopify admin, App Bridge turns clicks on <s-link href> and <s-button href> into client-side
-  // navigation. The demo does the same, so pages behave alike in both.
-  useEffect(() => {
-    const onClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
-      const target = event
-        .composedPath()
-        .find(
-          (node): node is HTMLElement =>
-            node instanceof HTMLElement &&
-            (node.tagName === 'S-LINK' || node.tagName === 'S-BUTTON') &&
-            node.hasAttribute('href'),
-        );
-      const href = target?.getAttribute('href');
-      if (!target || !href || target.getAttribute('target') === '_blank' || !href.startsWith('/')) return;
-      if (target.hasAttribute('download')) return;
-      event.preventDefault();
-      void navigate(href);
-    };
-    document.addEventListener('click', onClick);
-    return () => {
-      document.removeEventListener('click', onClick);
-    };
-  }, [navigate]);
+  const location = useLocation();
+  // The phone menu stays open only on the page it was opened on, so following a link closes it.
+  const [menuOpenOn, setMenuOpenOn] = useState<string | null>(null);
+  const menuOpen = menuOpenOn === location.pathname;
 
   useEffect(() => {
     let next = 0;
@@ -58,32 +50,98 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
   }, []);
 
   return (
-    <div className="demo-shell">
-      <header className="demo-bar">
-        <span className="demo-bar__app">Staff Store Manager</span>
-        <span className="demo-bar__shop">{shopName}</span>
-        <span className="demo-bar__badge">
-          Demo mode<span className="demo-bar__more">: fake Shopify, local data</span>
+    <div className="ss shell">
+      <header className="topbar">
+        <button
+          type="button"
+          className="topbar__icon topbar__menu"
+          aria-label="Menu"
+          aria-expanded={menuOpen}
+          onClick={() => {
+            setMenuOpenOn(menuOpen ? null : location.pathname);
+          }}
+        >
+          <Icon name="list" size={20} />
+        </button>
+        <div className="topbar__brand">
+          <span className="topbar__tile hide-phone" aria-hidden="true">
+            FS
+          </span>
+          <span className="topbar__brand-name" style={{ fontWeight: 650, color: '#fff' }}>
+            {shopName}
+          </span>
+        </div>
+        <span className="topbar__app">Staff Store</span>
+        <label className="topbar__search">
+          <Icon name="search" size={15} />
+          <input aria-label="Search the store" placeholder="Search" />
+          <kbd>Ctrl K</kbd>
+        </label>
+        <span className="demo-badge" title="Fake store, local data">
+          <span className="hide-phone">Demo store</span>
+          <span className="only-phone">Demo</span>
         </span>
+        <button type="button" className="topbar__icon bell" aria-label="Notifications">
+          <Icon name="bell" size={17} />
+        </button>
+        <div className="topbar__me hide-phone">
+          <span
+            className="avatar"
+            style={{ width: 28, height: 28, background: '#c4b5fd', color: '#2e1065', fontSize: 11 }}
+          >
+            MO
+          </span>
+          <span>Mia Ortiz</span>
+        </div>
       </header>
-      <div className="demo-body">
-        <nav className="demo-nav" aria-label="App">
+      <nav className="mobile-tabs" aria-label="Staff Store pages">
+        {NAV_ITEMS.map((item) => (
+          <Link key={item.href} to={item.href} className={isNavActive(item.href, location.pathname) ? 'tab on' : 'tab'}>
+            {item.short}
+          </Link>
+        ))}
+      </nav>
+      <div className="shell__body">
+        <nav className={menuOpen ? 'sidebar open' : 'sidebar'} aria-label="Store">
+          {STORE_LINKS.map((link) => (
+            <span key={link.label} className="side-link" aria-disabled="true">
+              <Icon name={link.icon} size={16} color="#4a4a4a" />
+              {link.label}
+              {link.badge ? <span className="side-badge num">{link.badge}</span> : null}
+            </span>
+          ))}
+          <div className="side-apps">
+            Apps
+            <Icon name="chev" size={14} color="#616161" />
+          </div>
+          <Link to="/app" className="side-link" style={{ color: '#1a1a1a', fontWeight: 650 }}>
+            <span className="app-mark">
+              <Icon name="bagcheck" size={12} color="#fff" stroke={2.4} />
+            </span>
+            Staff Store
+          </Link>
           {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.href}
               to={item.href}
-              end={item.href === '/app' || item.href === '/app/employees'}
-              className={({ isActive }) => (isActive ? 'demo-nav__link demo-nav__link--active' : 'demo-nav__link')}
+              className={() => (isNavActive(item.href, location.pathname) ? 'side-sub on' : 'side-sub')}
+              aria-current={isNavActive(item.href, location.pathname) ? 'page' : undefined}
             >
               {item.label}
             </NavLink>
           ))}
+          <div style={{ marginTop: 'auto', paddingTop: 24 }}>
+            <span className="side-link" aria-disabled="true">
+              <Icon name="gear" size={16} color="#4a4a4a" />
+              Settings
+            </span>
+          </div>
         </nav>
-        <main className="demo-main">{children}</main>
+        <main className="shell__main">{children}</main>
       </div>
-      <div className="demo-toasts" role="status" aria-live="polite">
+      <div className="toasts" role="status" aria-live="polite">
         {toasts.map((toast) => (
-          <div key={toast.id} className={toast.isError ? 'demo-toast demo-toast--error' : 'demo-toast'}>
+          <div key={toast.id} className={toast.isError ? 'toast error' : 'toast'}>
             {toast.message}
           </div>
         ))}

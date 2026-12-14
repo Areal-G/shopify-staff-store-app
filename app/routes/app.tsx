@@ -10,13 +10,11 @@ import { redirectToastMessage, showToast } from '../lib/toast';
 import { requireAdmin } from '../services/context.server';
 import appStyles from '../styles/app.css?url';
 
-const POLARIS_URL = 'https://cdn.shopify.com/shopifycloud/polaris-2.js';
-
 export const links: LinksFunction = () => [{ rel: 'stylesheet', href: appStyles }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { demo, shop } = await requireAdmin(request);
-  return { demo, apiKey: process.env.SHOPIFY_API_KEY ?? '', shopName: shop.domain };
+  return { demo, apiKey: process.env.SHOPIFY_API_KEY ?? '', shopName: shop.name || shop.domain };
 };
 
 /** A "toast" search parameter (set by a redirect after a save) is shown once, then dropped from the URL. */
@@ -40,12 +38,9 @@ export default function App() {
 
   if (demo) {
     return (
-      <>
-        <script src={POLARIS_URL} />
-        <DemoShell shopName={shopName}>
-          <Outlet />
-        </DemoShell>
-      </>
+      <DemoShell shopName={shopName}>
+        <Outlet />
+      </DemoShell>
     );
   }
 
@@ -59,7 +54,9 @@ export default function App() {
           </s-link>
         ))}
       </s-app-nav>
-      <Outlet />
+      <div className="ss embedded">
+        <Outlet />
+      </div>
     </AppProvider>
   );
 }

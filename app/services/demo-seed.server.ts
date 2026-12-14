@@ -36,7 +36,7 @@ const GROUPS: GroupInput[] = [
     allowanceCents: 100000,
     issueStoreCredit: true,
     maxQuantityPerProduct: 5,
-    maxOrderValueCents: null,
+    maxOrderValueCents: 80000,
   },
   {
     ...GROUP_DEFAULTS,
@@ -193,8 +193,13 @@ function clock(timeZone: string, now: Date) {
       const local = { year: Math.floor(index / 12), month: (index % 12) + 1, day };
       return clamp(new Date(startOfLocalDay(local, timeZone).getTime() + (hour * 60 + minute) * 60_000));
     },
+    /**
+     * This morning's events, placed as if it were noon now: 11:40 is 20 minutes ago and 8:40 is 3 h 20 ago, so
+     * the demo reads the same whatever time it is opened.
+     */
     today(hour: number, minute: number) {
-      return clamp(new Date(startOfLocalDay(today, timeZone).getTime() + (hour * 60 + minute) * 60_000));
+      const minutesBeforeNoon = 12 * 60 - (hour * 60 + minute);
+      return clamp(new Date(now.getTime() - minutesBeforeNoon * 60_000));
     },
     daysAgo(days: number, hour: number, minute: number) {
       const start = startOfLocalDay(today, timeZone).getTime() - days * 86_400_000;

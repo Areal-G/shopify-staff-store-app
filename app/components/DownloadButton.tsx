@@ -4,7 +4,17 @@
 import { useState, type ReactNode } from 'react';
 import { showToast } from '../lib/toast';
 
-export function DownloadButton({ href, filename, children }: { href: string; filename: string; children: ReactNode }) {
+export function DownloadButton({
+  href,
+  filename,
+  children,
+  className = 'btn',
+}: {
+  href: string;
+  filename: string;
+  children: ReactNode;
+  className?: string;
+}) {
   const [busy, setBusy] = useState(false);
 
   async function download() {
@@ -26,8 +36,14 @@ export function DownloadButton({ href, filename, children }: { href: string; fil
   }
 
   return (
-    <s-button variant="tertiary" loading={busy || undefined} onClick={() => void download()}>
+    <button
+      type="button"
+      className={className}
+      aria-busy={busy || undefined}
+      disabled={busy}
+      onClick={() => void download()}
+    >
       {children}
-    </s-button>
+    </button>
   );
 }

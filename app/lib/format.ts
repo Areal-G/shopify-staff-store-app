@@ -103,3 +103,41 @@ export function shortDate(value: Date | string, timeZone: string): string {
 export function shortDateTime(value: Date | string, timeZone: string): string {
   return `${shortDate(value, timeZone)}, ${time(value, timeZone)}`;
 }
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A local date ("2026-12-31") as "Dec 31", or "Dec 31, 2026" with the year. */
+export function localDay(value: string, withYear = false): string {
+  const [year, month, day] = value.split('-').map(Number) as [number, number, number];
+  const text = `${MONTH_NAMES[month - 1] ?? ''} ${String(day)}`;
+  return withYear ? `${text}, ${String(year)}` : text;
+}
+
+/** "Today, 9:12", "Yesterday, 16:40" or "Dec 9, 10:02", in the shop's time zone. */
+export function dayAndTime(value: Date | string, timeZone: string, now = new Date()): string {
+  const day = (at: Date) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
+  const at = new Date(value);
+  if (day(at) === day(now)) return `Today, ${time(at, timeZone)}`;
+  if (day(at) === day(new Date(now.getTime() - 86_400_000))) return `Yesterday, ${time(at, timeZone)}`;
+  return shortDateTime(at, timeZone);
+}
+
+export const ENFORCEMENT_LABEL = {
+  BLOCK: 'Checkout rules on',
+  WARN: 'Warn only',
+  OFF: 'Checkout rules off',
+} as const;
+
+/** The colour of an audit event's dot: store credit pink, balances teal, people indigo, orders amber. */
+export function eventColour(action: string): string {
+  if (action.startsWith('group.store_credit') || action.startsWith('store_credit.')) return '#9d174d';
+  if (
+    action.startsWith('employee.topped') ||
+    action.startsWith('employee.adjusted') ||
+    action === 'employee.entry_undone'
+  )
+    return '#0f766e';
+  if (action.startsWith('employee') || action.startsWith('employees.')) return '#4338ca';
+  if (action.startsWith('order.') || action.startsWith('checkout.')) return '#8a6100';
+  return '#8a8a8a';
+}
