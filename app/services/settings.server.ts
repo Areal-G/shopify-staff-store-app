@@ -143,12 +143,16 @@ export async function setupSteps(shop: Shop): Promise<SetupStep[]> {
 /**
  * The guide shows until it is skipped or every step is done. Finishing it is recorded, so turning checkout
  * rules off later, or deleting the last rule, does not bring a set-up store back to the guide.
+ * It runs in the Overview's loader, so the write happens once at most and never overwrites a skip.
  */
 export async function showSetupGuide(shop: Shop): Promise<{ show: boolean; steps: SetupStep[] }> {
   const steps = await setupSteps(shop);
   if (shop.setupDismissedAt !== null) return { show: false, steps };
   if (steps.some((step) => !step.done)) return { show: true, steps };
-  await prisma.shop.update({ where: { domain: shop.domain }, data: { setupDismissedAt: new Date() } });
+  await prisma.shop.updateMany({
+    where: { domain: shop.domain, setupDismissedAt: null },
+    data: { setupDismissedAt: new Date() },
+  });
   return { show: false, steps };
 }
 
@@ -162,7 +166,11 @@ export async function dismissSetupGuide(shop: Shop, actor: string): Promise<void
   });
 }
 
+/** Ticks the guide's preview step. The preview's loader calls it; it writes once, the first time only. */
 export async function markPreviewTried(shop: Shop): Promise<void> {
   if (shop.previewTriedAt) return;
-  await prisma.shop.update({ where: { domain: shop.domain }, data: { previewTriedAt: new Date() } });
+  await prisma.shop.updateMany({
+    where: { domain: shop.domain, previewTriedAt: null },
+    data: { previewTriedAt: new Date() },
+  });
 }
