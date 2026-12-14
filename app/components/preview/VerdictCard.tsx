@@ -25,7 +25,7 @@ export function VerdictCard({
     return (
       <section className="card pad verdict ok">
         <div className="inline g10">
-          <Tile icon="check" background="#1a7f4f" color="#fff" size={32} />
+          <Tile icon="check" tone="solid-ok" size={32} />
           <div>
             <h2 className="verdict__title">Checkout would let this cart through</h2>
             <div className="sm mut">
@@ -40,7 +40,7 @@ export function VerdictCard({
   return (
     <section className={blocked ? 'card pad verdict bad' : 'card pad verdict warn'}>
       <div className="inline g10">
-        <Tile icon={blocked ? 'x' : 'alert'} background={blocked ? '#d72c0d' : '#d99a00'} color="#fff" size={32} />
+        <Tile icon={blocked ? 'x' : 'alert'} tone={blocked ? 'solid-bad' : 'solid-warn'} size={32} />
         <div>
           <h2 className="verdict__title">{heading(view)}</h2>
           <div className="sm mut">

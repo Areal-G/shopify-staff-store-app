@@ -153,20 +153,27 @@ export function Avatar({ initials, size = 32, muted = false }: { initials: strin
   );
 }
 
-export function Tile({
-  icon,
-  background,
-  color,
-  size = 32,
-}: {
-  icon: IconName;
-  background: string;
-  color: string;
-  size?: number;
-}) {
+/** Colour pairs from the design tokens (app.css .tone-*), for tiles and coloured text. */
+export const TILE_TONES = [
+  'neutral',
+  'teal',
+  'credit',
+  'indigo',
+  'info',
+  'warn',
+  'bad',
+  'ok',
+  'solid-bad',
+  'solid-warn',
+  'solid-ok',
+] as const;
+export type TileTone = (typeof TILE_TONES)[number];
+
+/** An icon on a tinted square. */
+export function Tile({ icon, tone, size = 32 }: { icon: IconName; tone: TileTone; size?: number }) {
   return (
-    <span className="tile" style={{ width: size, height: size, background }}>
-      <Icon name={icon} size={Math.round(size * 0.5)} color={color} />
+    <span className={`tile tone-${tone}`} style={{ width: size, height: size }}>
+      <Icon name={icon} size={Math.round(size * 0.5)} />
     </span>
   );
 }
@@ -468,7 +475,7 @@ export function Menu({ label, icon, children }: { label: ReactNode; icon?: IconN
 export function EmptyState({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {
   return (
     <div className="empty stack g8" style={{ alignItems: 'center' }}>
-      <Tile icon={icon} background="#e6f4f1" color="#0b5a4e" size={44} />
+      <Tile icon={icon} tone="teal" size={44} />
       <p className="h2">{title}</p>
       {children}
     </div>

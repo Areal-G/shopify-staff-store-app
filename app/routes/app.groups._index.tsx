@@ -238,7 +238,7 @@ export default function Groups() {
       <div className="grid-auto" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
         {empty ? (
           <section className="card pad inline g14" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
-            <Tile icon="people" background="#e6f4f1" color="#0f766e" size={40} />
+            <Tile icon="people" tone="teal" size={40} />
             <div className="stack g8">
               <h2 className="h2">Create your first group</h2>
               <p className="mut">
@@ -253,7 +253,7 @@ export default function Groups() {
           </section>
         ) : null}
         <section className="card pad inline g14" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
-          <Tile icon="copy" background="#eef0ff" color="#4338ca" size={40} />
+          <Tile icon="copy" tone="indigo" size={40} />
           <div className="grow">
             <h2 className="h2">Templates</h2>
             <p className="mut" style={{ marginTop: 4 }}>

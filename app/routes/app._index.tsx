@@ -3,7 +3,17 @@ import { Form, Link, useLoaderData } from 'react-router';
 import { boundary } from '@shopify/shopify-app-react-router/server';
 import prisma from '../db.server';
 import { DownloadButton } from '../components/DownloadButton';
-import { Bar, Chip, Icon, ModeChip, PageHeader, Tile, WithAmounts, type IconName } from '../components/ui';
+import {
+  Bar,
+  Chip,
+  Icon,
+  ModeChip,
+  PageHeader,
+  Tile,
+  WithAmounts,
+  type IconName,
+  type TileTone,
+} from '../components/ui';
 import { actorLabel, dayAndTime, eventColour, localDay, moneyShort, plural, timeAgo } from '../lib/format';
 import { requireAdmin } from '../services/context.server';
 import {
@@ -269,14 +279,14 @@ export default function Overview() {
       <div className="grid-auto stats">
         <Stat
           icon="people"
-          tile={['#e6f4f1', '#0f766e']}
+          tone="teal"
           label="Active employees"
           value={stats.people.toLocaleString('en-US')}
           foot={`in ${plural(stats.groups, 'group')} · ${stats.withAllowance.toLocaleString('en-US')} with an allowance`}
         />
         <Stat
           icon="wallet"
-          tile={['#eef0ff', '#4338ca']}
+          tone="indigo"
           label={`Spent ${data.period.this}`}
           value={moneyShort(stats.spentCents, currency)}
           foot={`of ${moneyShort(stats.totalCents, currency)} in allowances`}
@@ -284,7 +294,7 @@ export default function Overview() {
         />
         <Stat
           icon="check"
-          tile={['#e3f5ec', '#0c5132']}
+          tone="ok"
           label="Left to spend"
           value={moneyShort(leftCents, currency)}
           foot={
@@ -295,7 +305,7 @@ export default function Overview() {
         />
         <Stat
           icon="gift"
-          tile={['#fdeef6', '#9d174d']}
+          tone="credit"
           label="Store credit issued"
           value={moneyShort(stats.creditCents, currency)}
           foot={
@@ -501,14 +511,14 @@ function joinNames(names: readonly string[]): string {
 
 function Stat({
   icon,
-  tile,
+  tone,
   label,
   value,
   foot,
   bar,
 }: {
   icon: IconName;
-  tile: [string, string];
+  tone: TileTone;
   label: string;
   value: string;
   foot: string;
@@ -517,7 +527,7 @@ function Stat({
   return (
     <div className="card pad16 stack g10">
       <div className="inline g8 mut">
-        <Tile icon={icon} background={tile[0]} color={tile[1]} size={28} />
+        <Tile icon={icon} tone={tone} size={28} />
         <span style={{ fontWeight: 550 }}>{label}</span>
       </div>
       <div className="figure num">{value}</div>
@@ -676,13 +686,13 @@ function SetupGuide({ steps }: { steps: SetupStep[] }) {
         <div className="col-side">
           <section className="card pad16 stack g14">
             <h2 className="h2">How it works</h2>
-            <HowItem icon="tag" tile={['#e6f4f1', '#0f766e']} title="Tags decide the group">
+            <HowItem icon="tag" tone="teal" title="Tags decide the group">
               A customer tagged staff is in Staff.
             </HowItem>
-            <HowItem icon="wallet" tile={['#eef0ff', '#4338ca']} title="Orders count against the allowance">
+            <HowItem icon="wallet" tone="indigo" title="Orders count against the allowance">
               Cancelled orders give the money back.
             </HowItem>
-            <HowItem icon="shield" tile={['#e3f5ec', '#0c5132']} title="Checkout checks every cart">
+            <HowItem icon="shield" tone="ok" title="Checkout checks every cart">
               Over the limit? The shopper sees why and can fix it.
             </HowItem>
           </section>
@@ -705,18 +715,18 @@ function SetupGuide({ steps }: { steps: SetupStep[] }) {
 
 function HowItem({
   icon,
-  tile,
+  tone,
   title,
   children,
 }: {
   icon: IconName;
-  tile: [string, string];
+  tone: TileTone;
   title: string;
   children: React.ReactNode;
 }) {
   return (
     <div className="inline g10" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
-      <Tile icon={icon} background={tile[0]} color={tile[1]} size={32} />
+      <Tile icon={icon} tone={tone} size={32} />
       <div>
         <div style={{ fontWeight: 650 }}>{title}</div>
         <p className="mut sm">{children}</p>

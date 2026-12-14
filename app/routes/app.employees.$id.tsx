@@ -4,7 +4,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import { data, Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
 import { decimalToMinor } from '../../shared/money';
 import { periodLabel } from '../../shared/periods';
-import { Chip, Field, Icon, PageHeader, Segmented, Tile, type IconName } from '../components/ui';
+import { Chip, Field, Icon, PageHeader, Segmented, Tile, type IconName, type TileTone } from '../components/ui';
 import { balanceTotal } from '../lib/allowance';
 import { actorLabel, date, money, moneyShort, personName, plural, shortDate, shortDateTime } from '../lib/format';
 import { parseEntryForm, type FieldErrors } from '../lib/forms';
@@ -43,7 +43,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const history = ledger.map((entry) => {
     const who = actorLabel(entry.actor);
     let icon: IconName = 'orders';
-    let tile: [string, string] = ['#f1f1f1', '#4a4a4a'];
+    let tile: TileTone = 'neutral';
     let title: string;
     let sub: string;
     let tone: 'plus' | 'minus' | 'plain' = entry.amountCents >= 0 ? 'plus' : 'minus';
@@ -63,21 +63,21 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       case 'TOP_UP':
         kind = 'topup';
         icon = 'plus';
-        tile = ['#e6f4f1', '#0f766e'];
+        tile = 'teal';
         title = entry.note ? `Top-up: ${entry.note}` : 'Top-up';
         sub = `${who} · ${shortDateTime(entry.createdAt, shop.timezone)}`;
         break;
       case 'ADJUSTMENT':
         kind = 'topup';
         icon = entry.amountCents >= 0 ? 'plus' : 'minus';
-        tile = entry.amountCents >= 0 ? ['#e6f4f1', '#0f766e'] : ['#fee9e8', '#8e1f0b'];
+        tile = entry.amountCents >= 0 ? 'teal' : 'bad';
         title = entry.note ?? (entry.amountCents >= 0 ? 'Added' : 'Taken back');
         if (!entry.note && entry.amountCents < 0) title = 'Taken back';
         sub = `${who} · ${shortDateTime(entry.createdAt, shop.timezone)}`;
         break;
       case 'CREDIT_ISSUED':
         icon = 'gift';
-        tile = ['#fdeef6', '#9d174d'];
+        tile = 'credit';
         title = 'Store credit issued';
         sub = `${who} · ${shortDateTime(entry.createdAt, shop.timezone)} · expires at the reset`;
         tone = 'plain';
@@ -418,7 +418,7 @@ export default function EmployeePage() {
             {history.length === 0 ? <div className="row mut">Nothing here yet.</div> : null}
             {history.map((item) => (
               <div key={item.id} className="row">
-                <Tile icon={item.icon} background={item.tile[0]} color={item.tile[1]} size={32} />
+                <Tile icon={item.icon} tone={item.tile} size={32} />
                 <div className="grow">
                   <div style={{ fontWeight: 600, textDecoration: item.undone ? 'line-through' : undefined }}>
                     {item.title}
@@ -461,7 +461,7 @@ export default function EmployeePage() {
             ))}
             {balance && group && group.allowanceCents !== null ? (
               <div className="row">
-                <Tile icon="wallet" background="#eef0ff" color="#4338ca" size={32} />
+                <Tile icon="wallet" tone="indigo" size={32} />
                 <div className="grow">
                   <div style={{ fontWeight: 600 }}>{PERIOD_NAME[group.period]} started</div>
                   <div className="sm mut">

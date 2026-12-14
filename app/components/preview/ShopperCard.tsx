@@ -40,7 +40,7 @@ export function ShopperCard({ view, onChoose }: { view: PreviewView; onChoose: (
       {view.shopper ? (
         <Avatar initials={view.shopper.initials} size={36} />
       ) : (
-        <Tile icon="customers" background="#f1f1f1" color="#616161" size={36} />
+        <Tile icon="customers" tone="neutral" size={36} />
       )}
       <div className="grow" style={{ minWidth: 0 }}>
         <div className="strong ink">{name}</div>

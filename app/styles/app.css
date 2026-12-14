@@ -460,6 +460,50 @@ body {
   justify-content: center;
   flex: none;
 }
+.tone-neutral {
+  background: var(--ground);
+  color: #4a4a4a;
+}
+.tone-teal {
+  background: var(--teal-50);
+  color: var(--teal);
+}
+.tone-credit {
+  background: var(--credit-bg);
+  color: var(--credit-tx);
+}
+.tone-indigo {
+  background: var(--indigo-bg);
+  color: var(--indigo);
+}
+.tone-info {
+  background: var(--info-bg);
+  color: var(--info-tx);
+}
+.tone-warn {
+  background: var(--warn-bg);
+  color: var(--warn-tx);
+}
+.tone-bad {
+  background: var(--bad-bg);
+  color: var(--bad-tx);
+}
+.tone-ok {
+  background: var(--ok-bg);
+  color: var(--ok-tx);
+}
+.tone-solid-bad {
+  background: var(--bad-bar);
+  color: #fff;
+}
+.tone-solid-warn {
+  background: var(--warn-bar);
+  color: #fff;
+}
+.tone-solid-ok {
+  background: var(--ok-dot);
+  color: #fff;
+}
 
 /* ---------- buttons ---------- */
 .btn {
