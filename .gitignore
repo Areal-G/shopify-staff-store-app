@@ -30,6 +30,7 @@ node_modules
 coverage/
 /test-results/
 /playwright-report/
+/playwright-report-public/
 /e2e/.cache/
 
 # Admin API schema downloaded by `npm run graphql-codegen` (large; the generated .d.ts files are kept)

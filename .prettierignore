@@ -4,6 +4,7 @@ build
 .shopify
 coverage
 playwright-report
+playwright-report-public
 test-results
 package-lock.json
 extensions/*/dist

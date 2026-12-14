@@ -26,7 +26,8 @@ export default defineConfig({
     {
       name: 'e2e',
       testMatch: /.*\.spec\.ts/,
-      testIgnore: /screenshots\.spec\.ts/,
+      // The public demo has its own server and config: playwright.public.config.ts.
+      testIgnore: [/screenshots\.spec\.ts/, /public-demo\.spec\.ts/],
       use: { ...devices['Desktop Chrome'] },
     },
     {

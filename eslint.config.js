@@ -14,6 +14,7 @@ export default tseslint.config(
       '.react-router',
       '.shopify',
       'playwright-report',
+      'playwright-report-public',
       'test-results',
       'extensions/*/dist',
       'extensions/*/generated',
