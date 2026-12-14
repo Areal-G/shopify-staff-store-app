@@ -29,7 +29,7 @@
   an idempotency key unique per shop. Store credit entries carry a status: `PENDING`, `ISSUED`, `FAILED`, `UNKNOWN`.
 - **AuditEvent**: who (`admin:user-…`, `webhook:orders/create`), what (`group.created`), about what, a sentence for
   people and a JSON detail.
-- **WebhookDelivery**: the id of every webhook delivery applied, as the primary key.
+- **WebhookDelivery**: `<topic>:<event or webhook id>` of every delivery applied, as the primary key.
 - **DataRequest**: the JSON prepared for a `customers/data_request`.
 
 ## Allowance arithmetic
@@ -107,7 +107,9 @@ The checks, in order (all problems are reported together):
 3. **Currency.** If the group has money limits and the cart is not in the shop's currency, checkout is blocked with a
    message saying so (amounts are not converted).
 4. **Quantity.** Per product, summed over its variants.
-5. **Order value.** The cart subtotal after discounts.
+5. **Order value.** Shopify's cart subtotal: after line discounts, before order-level discount codes, shipping and
+   tax. (The ledger records the order after every discount, so a discount code can make a blocked cart fit; see Known
+   limits in the README.)
 6. **Allowance.** The subtotal against the remaining allowance.
 
 Errors target `$.cart`, the target Shopify documents for cart-wide validation errors, and name the product in the
@@ -120,18 +122,24 @@ message.
 1. The form is parsed with zod (`app/lib/forms.ts`); problems go back per field.
 2. The service writes the change, an audit event and a config version bump in one transaction. Before the
    transaction commits, the config is rebuilt to check it still fits the Function's limits.
-3. After commit, the config is pushed to the validation's metafields. If that fails, the save stands, the failure is
-   logged, and the overview and settings show that the rules did not reach Shopify (_Sync now_ retries).
-4. For allowance changes, the allowance snapshots of the group's employees are pushed in batches of 25.
+3. After commit, the config is pushed to the validation's metafields. The push reads the config version again
+   afterwards and sends the rules once more if another save landed meanwhile. If it fails, the save stands, the
+   failure is logged, and the overview and Settings show that the rules did not reach Shopify (_Sync now_ retries).
+4. Group changes re-check every employee's group (see below); allowance changes push the snapshots of the group's
+   employees in batches of 25. A new group, or a group with a new tag, also looks up the Shopify customers who already
+   carry the tag and adds them.
 
 ### An order
 
-1. `orders/create` arrives. `authenticate.webhook` checks the HMAC (401 if wrong).
+1. `orders/create` arrives. `receiveWebhook` refuses bodies over 5 MB, `authenticate.webhook` checks the HMAC (401
+   if wrong), and the topic header must be the route's own (400 otherwise).
 2. In one transaction: insert the delivery id (a duplicate stops here), find the employee by customer id, and write a
    `SPEND` entry keyed `spend:<order id>` in the period of the order's `created_at`, in the shop's time zone. The
    amount is `current_subtotal_price_set.shop_money`: after discounts, before shipping and tax, in the shop's
    currency. An order in another currency is not counted and the audit log says so.
-3. After commit, the customer's allowance snapshot is pushed, so the next checkout sees the new balance.
+3. After commit, the customer's allowance snapshot is pushed, so the next checkout sees the new balance. The push
+   reads the ledger again afterwards and writes once more if another order changed it meanwhile. A push that fails
+   sets a flag the overview shows until _Sync now_ sends every balance again.
 
 `orders/cancelled` writes a `REFUND` for the same amount to the same period, keyed `refund:<order id>`.
 
@@ -139,12 +147,21 @@ Between an order and its webhook there is a short window where a second checkout
 Function cannot close it (it has no network access); the ledger records both orders and the balance goes negative,
 which the employee page shows.
 
-### Tags changed in Shopify
+### Which group an employee is in
 
-`customers/update` re-reads the customer's tags. The first group by priority whose tag they carry becomes their group
-(an existing group is kept while its tag is still there). A customer with no group tag loses access; one who gains a
-tag joins. Deliveries can arrive out of order, so an update older than the last applied `updated_at` is ignored. An
-employee imported before they had an account is linked by email.
+The Function decides from the customer's live tags: the first group by priority whose tag they carry. The app must
+agree, or spend would be counted against one group while checkout applies another, so `membership.server.ts` applies
+the same rule to the tags last seen from Shopify whenever something changes:
+
+- `customers/create` and `customers/update` store the tags and re-check the group. A customer with no group tag
+  loses access (their last group stays on record); one who gains a tag joins. Deliveries can arrive out of order, so
+  an update older than the last applied `updated_at` is ignored.
+- Creating a group, changing a priority or deleting a group re-checks every employee. On delete, employees who carry
+  another group's tag move to it; the others lose access.
+- An employee imported before they had an account is linked by email, but only when Shopify says the customer
+  confirmed the address (`verified_email`). An email that belongs to another employee stays with them.
+- A group's period cannot change in the middle of a period that already has entries: the spend would be split across
+  two period keys.
 
 ### CSV import
 
@@ -163,37 +180,46 @@ issued, expiring when the period ends. For each one:
 1. Insert a `CREDIT_ISSUED` entry with status `PENDING`. Its idempotency key includes the amount already issued and the
    number of earlier failures, so two runs at once issue once.
 2. Call `storeCreditAccountCredit` with retries on throttling only.
-3. Mark the entry `ISSUED`, `FAILED` (Shopify said no) or `UNKNOWN` (no answer). An unknown entry counts as issued until
-   a person checks Shopify and marks it.
+3. Mark the entry `ISSUED`, `FAILED` (Shopify said no) or `UNKNOWN` (no answer), only if it is still `PENDING`. An
+   unknown entry counts as issued until a person checks Shopify and marks it. A person can settle an `UNKNOWN` entry,
+   or a `PENDING` one older than ten minutes (the app may still be waiting for Shopify before that); each entry is
+   settled once, and the employee's balance is sent to Shopify again.
 
 Top-ups and corrections in a store credit group credit or debit the same amount.
 
 ### Install, uninstall, privacy
 
-- First request after install: the shop row is created with the currency and time zone from Shopify.
+- First request after install: the shop row is created with the currency and time zone from Shopify. `shop/update`
+  keeps them current and sends the rules and every balance again when either changes.
 - `app/uninstalled`: sessions deleted, the validation forgotten (Shopify removes it with the app), data kept.
-- `shop/redact` (48 hours later): everything for the shop is deleted.
-- `customers/redact`: name, email, tags, customer id and notes removed; audit sentences about the employee replaced;
-  amounts kept.
+- `shop/redact` (48 hours later): everything for the shop is deleted, but only if the shop is uninstalled.
+- `customers/redact`: name, email, tags and notes removed; the customer id replaced by a one-way hash, so a later
+  `customers/update` for the same person is ignored; audit sentences about the employee replaced; earlier data
+  request copies deleted; amounts kept.
+- The privacy routes also check that the shop named in the signed body is the shop in the header.
 - `customers/data_request`: a JSON copy of what the app holds is stored for the owner to download from Settings.
 
 ## Retries and throttling
 
 `createAdminClient` sends each request and decides:
 
-| Answer                  | Reads (`retry: 'safe'`)                             | Writes that move money or create things (`'throttle-only'`) |
-| ----------------------- | --------------------------------------------------- | ----------------------------------------------------------- |
-| HTTP 429                | wait for Retry-After, retry                         | same                                                        |
-| GraphQL `THROTTLED`     | wait until the bucket has the requested cost, retry | same                                                        |
-| HTTP 5xx, network error | jittered backoff, retry                             | fail, outcome unknown                                       |
-| GraphQL errors, 4xx     | fail                                                | fail                                                        |
-| `userErrors`            | thrown as `AdminApiError` with the field and code   | same                                                        |
+| Answer                  | Reads (`retry: 'safe'`)                                      | Writes that move money or create things (`'throttle-only'`) |
+| ----------------------- | ------------------------------------------------------------ | ----------------------------------------------------------- |
+| HTTP 429                | wait for Retry-After, retry                                  | same                                                        |
+| GraphQL `THROTTLED`     | wait until the bucket has the requested cost, retry          | same                                                        |
+| HTTP 5xx, network error | jittered backoff, retry                                      | fail, outcome unknown                                       |
+| HTTP 401, redirect      | passed on to React Router (App Bridge refreshes the session) | same                                                        |
+| GraphQL errors, 4xx     | fail                                                         | fail                                                        |
+| `userErrors`            | thrown as `AdminApiError` with the field and code            | same                                                        |
 
-Up to five attempts, delays capped at 15 seconds.
+Up to five attempts, delays capped at 15 seconds. In a request, `admin.graphql` from shopify-app-react-router throws
+a `Response` for HTTP errors; `shopifyTransport` maps its status and Retry-After onto the table above.
 
 ## Demo mode
 
 `DEMO_MODE=1` (set by `npm run dev:demo` and the e2e tests) replaces `authenticate.admin` with a fixed demo shop and the
-Admin client's transport with the fake. It throws at startup unless `SHOPIFY_APP_URL` is a localhost address. The fake
+Admin client's transport with the fake. It throws at startup unless `SHOPIFY_APP_URL` is a localhost address and,
+for a production build, the server is bound to 127.0.0.1 (`npm run start:demo` sets `HOST`). Without a
+`SHOPIFY_API_SECRET` it signs nothing it can verify: the webhook secret is random per process. The fake
 holds its state in memory, so the demo data is seeded again on every server start (`demo-seed.server.ts`) through the
 same services and webhook handlers the real app uses.

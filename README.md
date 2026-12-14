@@ -13,7 +13,8 @@ with the app, and every change and every order lands in an audit log.
   Optionally issued as Shopify store credit that expires when the period ends.
 - **Order limits.** At most 3 of a product per order, at most $300 per order, per group.
 - **Employees from a CSV file.** Checked line by line before anything is saved, then linked to existing Shopify
-  customers (or new ones are created) and tagged. Tagging a customer in the Shopify admin works too.
+  customers (or new ones are created) and tagged. Tagging a customer in the Shopify admin works too, and customers who
+  already carry a group's tag are found when the group is created.
 - **An audit trail.** Who changed which group or rule, which order used how much of whose allowance, which tags changed
   in Shopify. Privacy requests are handled and recorded.
 
@@ -22,7 +23,7 @@ with the app, and every change and every order lands in an audit log.
 A made-up shop (Fernhill Supply Co., a café and kitchen supplier with staff and trade customers) and a fake of the
 Shopify Admin API live in the repository, so the whole app runs and is tested without a Shopify account. The real path
 is the official React Router app template, unchanged where it matters: `shopify app dev` works as soon as the app is
-linked to a Partner account ([steps below](#install-on-a-real-store)).
+linked to an app in the Dev Dashboard ([steps below](#install-on-a-real-store)).
 
 ## Which Shopify plans it needs
 
@@ -31,7 +32,7 @@ linked to a Partner account ([steps below](#install-on-a-real-store)).
 | The admin app, groups, allowances, the audit log, CSV import     | Any plan                                                                                                                                                                 |
 | Checkout enforcement (the cart and checkout validation Function) | **Shopify Plus** for a custom app like this one. Development stores and Plus sandbox stores work for testing. If the app were listed on the Shopify App Store, any plan. |
 | Store credit                                                     | Any plan where store credit is available. Shoppers must be signed in to spend it.                                                                                        |
-| Customer data (names, emails, tags in webhooks and the API)      | Protected customer data access, requested in the app's settings in the Partner Dashboard (free, a form)                                                                  |
+| Customer data (names, emails, tags in webhooks and the API)      | Protected customer data access: for a custom app, enabled in the Dev Dashboard and granted at once                                                                       |
 
 A store has room for 25 validation Functions; this app uses one.
 
@@ -102,7 +103,7 @@ of time: the rules as a JSON metafield on the validation, and each employee's re
 on their customer record. After every change and every order the app pushes the new values. More in
 [docs/architecture.md](docs/architecture.md).
 
-## Design decisions
+## Engineering choices
 
 - **One rule engine, two callers.** `extensions/staff-store-validation/src/engine.ts` is plain TypeScript over a plain
   cart. The Function's entry point maps Shopify's input onto it; the admin's checkout preview calls it directly. The
@@ -116,19 +117,32 @@ on their customer record. After every change and every order the app pushes the 
 - **An append-only ledger.** Spend, refunds, top-ups, corrections and store credit are rows with signed amounts (the
   database checks the sign per kind); the balance is a sum, never a column that drifts. Each row has an idempotency
   key: `spend:<order id>`, `refund:<order id>`, one per form submission.
-- **Webhooks applied once.** The delivery id (`X-Shopify-Event-Id`, else `X-Shopify-Webhook-Id`) is inserted in the
-  same transaction as the effect. A retry, or five copies arriving at the same moment, change nothing the second time.
-  `customers/update` ignores deliveries older than the last one applied.
+- **Webhooks applied once.** The topic and delivery id (`X-Shopify-Event-Id`, else `X-Shopify-Webhook-Id`) are
+  inserted in the same transaction as the effect. A retry, or five copies arriving at the same moment, change nothing
+  the second time. `customers/update` ignores deliveries older than the last one applied.
+- **More than the HMAC.** Shopify signs the body only, so each route also checks the topic header against its own
+  topic, the privacy routes check the shop named inside the signed body, bodies over 5 MB are refused before they are
+  read, and `shop/redact` never deletes a shop that is still installed.
+- **The same group as checkout.** The Function picks a customer's group from their live tags: the first by priority.
+  The app makes the same choice whenever tags, priorities or groups change, so spend is always counted against the
+  group checkout applies. A new group picks up the customers who already carry its tag.
 - **Store credit is never sent twice.** Shopify's store credit mutations take no idempotency key. The app records the
   intent first, then the outcome; after a timeout or a 5xx the entry is marked _unknown_ and a person checks Shopify
-  and settles it on the employee's page. Only 429 and `THROTTLED` (where Shopify did not run the call) are retried.
+  and settles it on the employee's page (once, and never while the app may still be waiting for Shopify). Only 429 and
+  `THROTTLED` (where Shopify did not run the call) are retried.
+- **The latest balance wins.** Two orders close together push balances in parallel; after writing, the app reads the
+  ledger again and writes once more if it moved, so an older balance never stays at checkout. The same holds for the
+  rules. A push that fails is flagged on the overview until _Sync now_ succeeds.
 - **Backoff that reads Shopify's answer.** Retry-After on 429, the cost bucket's restore rate on `THROTTLED`, jittered
   exponential backoff on 5xx and network errors for reads.
 - **Fail closed when the config is broken, open when there is none.** No rules saved yet: nothing is blocked. Rules
   that cannot be read: checkout is blocked with "Checkout is unavailable right now", rather than letting a trade-only
   product through.
-- **Privacy by default.** `customers/redact` removes names, emails, tags and notes but keeps the amounts (they are the
-  store's books); `shop/redact` deletes everything; `customers/data_request` prepares a JSON copy for the owner.
+- **Privacy by default.** `customers/redact` removes names, emails, tags, notes and earlier data copies but keeps the
+  amounts (they are the store's books), with only a hash of the customer id so a later webhook cannot bring the person
+  back; `shop/redact` deletes everything; `customers/data_request` prepares a JSON copy for the owner.
+- **No borrowed identities.** An employee is linked to a Shopify customer by email only once that customer confirmed
+  the address; anyone can sign up on a storefront with a colleague's email.
 
 ## Install on a real store
 
@@ -139,17 +153,21 @@ You need a free Shopify Partner account and a development store. None of this co
 2. **Database.** `docker compose up -d --wait` and `cp .env.example .env` as above (or point `DATABASE_URL` at any
    Postgres).
 3. **Link the app.** `npm run config:link` (`shopify app config link`) and choose _Create a new app_. The CLI logs you
-   in, creates the app and fills in `client_id` in `shopify.app.toml`.
-4. **Protected customer data.** In the app's settings in the Partner Dashboard, request access to protected customer
-   data and select name and email. Without it the customer webhooks and fields are refused.
+   in, creates the app in the Dev Dashboard and fills in `client_id` in `shopify.app.toml`.
+4. **Protected customer data.** In the Dev Dashboard, open the app → Settings → Access requests → Protected customer
+   data → Manage. Select the data, then the Name and Email fields, and save. Without it the customer webhooks and fields
+   are refused.
 5. **Run it.** `npm run dev` (`shopify app dev`). It builds the Function, starts a tunnel, updates the app URLs,
    applies the migrations and prints a link to install the app on the development store. Open the app in the admin.
 6. **Turn checkout rules on.** In the app: create a group and a rule, then Settings → _Turn checkout rules on_. This
-   creates the validation for the deployed Function and sends it the rules. Try a checkout as a tagged and an
-   untagged customer.
-7. **Deploy.** Host the app anywhere that runs Node 22+ and has Postgres (the `Dockerfile` is the template's; it runs
-   the migrations on start). Set `SHOPIFY_APP_URL`, `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SCOPES` and
-   `DATABASE_URL`, then `npm run deploy` (`shopify app deploy`) to release the Function, the webhooks and the scopes.
+   creates the validation for the app's Function and sends it the rules. Try a checkout as a tagged and an untagged
+   customer.
+7. **Deploy.** Host the app anywhere that runs Node 22.12+ and has Postgres (the `Dockerfile` runs the migrations on
+   start). In `shopify.app.toml`, set `application_url` to the host's URL and `redirect_urls` to
+   `<url>/auth/callback` (they are placeholders until then). Set `SHOPIFY_APP_URL`, `SHOPIFY_API_KEY`,
+   `SHOPIFY_API_SECRET` (`npm run env -- show` prints them), `SCOPES` and `DATABASE_URL` on the host, then
+   `npm run deploy` (`shopify app deploy`) to release the Function, the webhooks and the scopes. To install it on a
+   live Plus store, choose custom distribution for the app in the Dev Dashboard and open the install link it gives.
 
 The app asks for these scopes: `read_customers`, `write_customers` (tags, metafields, creating employees),
 `read_orders`, `read_products`, `read_validations`, `write_validations`,
@@ -158,31 +176,50 @@ The app asks for these scopes: `read_customers`, `write_customers` (tags, metafi
 ## Running the tests
 
 ```sh
-npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (76)
-npm run test:function     # the compiled WebAssembly on 17 cart fixtures, in Shopify's function runner (17)
-npm run test:integration  # Postgres + fake Admin API + signed webhooks (60)
+npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (84)
+npm run test:function     # the compiled WebAssembly on 21 cart fixtures, in Shopify's function runner (21)
+npm run test:integration  # Postgres + fake Admin API + signed webhooks (93)
 npm run test:e2e          # Playwright on demo mode (6)
 npm run typecheck && npm run lint && npm run format:check
 ```
 
 - **Unit** tests cover integer money (rounding, 0- and 3-decimal currencies, limits), period keys and where periods start
   in nine time zones, including a DST gap at midnight and a +13:45 offset, the allowance arithmetic, the CSV parser (quotes, BOM, CRLF,
-  duplicates, unknown groups) and the rule engine on every message it can produce.
-- **Function** tests build `extensions/staff-store-validation` with the Shopify CLI (offline, no login) and run each
+  duplicates, unknown groups), the guard that keeps demo mode on localhost, and the rule engine on each kind of checkout
+  message.
+- **Function** tests build `extensions/staff-store-validation` with the Shopify CLI (no login; the first run downloads
+  Shopify's function runner and Javy) and run each
   fixture through `function-runner`: allowed carts, blocked carts, a guest, a customer in two groups, the same product in two
-  variants, custom merchandise, an allowance from last quarter, a cart in another currency, a missing and a broken
-  config.
+  variants, custom merchandise, an allowance from last quarter, from another group or in another currency, a cart in
+  another currency, a missing and a broken config.
 - **Integration** tests run against a real Postgres (`staffstore_test`, created on first run). Webhooks go through the
-  real route handlers with an HMAC computed the way Shopify does: a wrong signature gets 401, a redelivery and five
-  concurrent copies are applied once, an old `customers/update` loses to a newer one. The Admin client is tested against
-  the fake on 429 with Retry-After, `THROTTLED` with the cost bucket, 5xx, network errors and a burst of 300 calls. Store
-  credit is tested for the timeout case (marked unknown, not sent twice).
+  real route handlers with an HMAC computed the way Shopify does: a wrong signature gets 401, a body sent to another
+  topic's route 400, a redelivery and five concurrent copies are applied once, an old `customers/update` loses to a
+  newer one, an unconfirmed email links nobody, a redacted customer stays redacted. The Admin client is tested on 429
+  with Retry-After, `THROTTLED` with the cost bucket, 5xx, network errors, a burst of 300 calls, and the `Response`
+  objects the Shopify library throws. Store credit is tested for the timeout case (marked unknown, not sent twice) and
+  for settling it by hand. They run on a fixed date, so they pass on any day.
 - **End-to-end** tests build the app, start it in demo mode on port 3100 and drive Chromium: create a group, add a
   rule, import a CSV, read the audit log; a CSV with problems; field errors; the checkout preview; a top-up; turning
-  checkout rules off. Polaris and the fonts load from Shopify's CDN once and are cached in `e2e/.cache`, so later runs
-  are offline. `npm run screenshots` writes the images in `docs/img`.
+  checkout rules off. Polaris and the fonts load from Shopify's CDN and are cached in `e2e/.cache` for a week, so
+  later runs work offline. `npm run screenshots` writes the images in `docs/img`.
 
-CI runs all of it on every push ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+CI runs all of it on pull requests and pushes to `main`, and checks that the migrations match the Prisma schema
+([.github/workflows/ci.yml](.github/workflows/ci.yml)).
+
+## Known limits
+
+- **Discounts.** Checkout compares Shopify's cart subtotal (after line discounts, before order-level discount codes)
+  with the limits; the ledger records what the order actually cost after every discount. A discount code can make a
+  cart that checkout blocks cost less than the remaining allowance.
+- **Returns.** Cancelling an order gives its amount back. Refunds, returns and order edits do not; use a correction on
+  the employee's page.
+- **Between an order and its webhook** a second checkout still sees the old balance (the Function cannot call the app).
+  Both orders are recorded and the balance can go below zero, which the employee page shows.
+- **Function API version.** The Function uses the 2026-07 Function API, the schema the CLI fetched when it was set up;
+  `shopify app function schema` (needs a login) updates it.
+- **Tags** are kept lowercase. Shopify treats tags case-insensitively in the admin; a check with a mixed-case tag at a
+  real checkout is on the list of things to try on a development store.
 
 ## What is real and what is a stand-in
 
@@ -199,8 +236,9 @@ CI runs all of it on every push ([.github/workflows/ci.yml](.github/workflows/ci
 ```
 app/
   routes/                 admin pages (app.*), webhook routes (webhooks.*), auth from the template
-  services/               groups, allowances and store credit, employees and import, sync to Shopify,
-                          webhooks, privacy, audit; admin-client (retries) and admin-operations (GraphQL)
+  services/               groups, membership (which group), allowances and store credit, employees and
+                          import, sync to Shopify, webhooks, privacy, audit; admin-client (retries) and
+                          admin-operations (GraphQL)
   services/fake-admin/    the fake Admin API and the demo shop
   lib/                    pure helpers: time zones, allowance math, CSV, forms, the Function's config
   components/             demo frame, download button
