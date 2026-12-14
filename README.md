@@ -33,6 +33,22 @@ be tried and tested without a Shopify store. The real path
 is the official React Router app template, unchanged where it matters: `shopify app dev` works as soon as the app is
 linked to an app in the Dev Dashboard ([steps below](#install-on-a-real-store)).
 
+## Live demo
+
+**[staff-store.arealjagema.com](https://staff-store.arealjagema.com)** opens the admin pages on the sample shop. No
+sign-up and no Shopify account: it is this app in its public demo mode (`DEMO_PUBLIC=true`).
+
+- **Everyone starts from the same sample shop.** Your changes stay for up to an hour, then the shop starts again on its
+  own. Settings → _Reset the demo data_ starts it again at once.
+- **Nothing leaves the app.** It is not connected to any Shopify store: the Admin API it calls runs inside the app.
+  Emails stay in the outbox and are never sent, and the server refuses any request to another site.
+- **Nothing behind it.** Its database lives in the server's memory, and it refuses to start if a Shopify app key, an
+  app secret or a database address is set, so it cannot reach a real store or real data.
+- **Room for everyone.** At most 20 groups, 30 access rules, 500 employees and 200 rows per import; after 500 changes
+  the shop starts again sooner.
+
+How it is hosted (Vercel, no database account): [docs/runbook.md](docs/runbook.md#public-demo-on-vercel).
+
 ## Which Shopify plans it needs
 
 | Part                                                             | Plan                                                                                                                                                                     |
@@ -77,7 +93,9 @@ Try:
 (not sent in demo)". The app ships without an email provider; `setEmailSender` in `app/services/email.server.ts` plugs
 one in, and from then on queued emails are sent and the log says so.
 
-Demo mode refuses to start unless `SHOPIFY_APP_URL` is a localhost address, because it turns authentication off.
+Demo mode refuses to start unless `SHOPIFY_APP_URL` is a localhost address, because it turns authentication off. The
+one exception is the [public demo](#live-demo) (`DEMO_PUBLIC=true`), which has nothing real behind it:
+`npm run build && npm run start:public-demo` runs it on http://localhost:3000 without Docker.
 
 ## What it looks like
 
@@ -235,16 +253,18 @@ The app asks for these scopes: `read_customers`, `write_customers` (tags, metafi
 ## Running the tests
 
 ```sh
-npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (176)
+npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (206)
 npm run test:function     # the compiled WebAssembly on cart fixtures, in Shopify's function runner (53)
-npm run test:integration  # Postgres + in-memory Admin API + signed webhooks (169)
+npm run test:integration  # Postgres + in-memory Admin API + signed webhooks (170)
 npm run test:e2e          # Playwright on demo mode, admin pages and theme blocks (11)
+npm run test:e2e:public   # Playwright on the public demo's production build (4)
 npm run typecheck && npm run lint && npm run format:check
 ```
 
 - **Unit** tests cover integer money (rounding, 0- and 3-decimal currencies, limits), period keys and where periods start
   in nine time zones, including a DST gap at midnight and a +13:45 offset, the allowance arithmetic, the CSV parser (quotes, BOM, CRLF,
-  duplicates, unknown groups), the guard that keeps demo mode on localhost, and the rule engine on each kind of checkout
+  duplicates, unknown groups), the guard that keeps demo mode on localhost (and the public demo away from real keys and
+  databases), the public demo's in-memory database, its seed and hourly reset, and the rule engine on each kind of checkout
   message.
 - **Function** tests build `extensions/staff-store-validation` with the Shopify CLI (no login; the first run downloads
   Shopify's function runner and Javy) and run each
@@ -265,6 +285,9 @@ npm run typecheck && npm run lint && npm run format:check
   cart, a signed-out shopper, and a product only staff may buy. The font loads from Shopify's CDN and is cached in
   `e2e/.cache` for a week, so later runs work offline. `npm run screenshots` writes the images in `docs/img` and the
   slides in `docs/portfolio`; it runs the Vitest suites first to count them for the last slide.
+- **Public demo** tests start the production build with `DEMO_PUBLIC=true` on a public address, with no database and no
+  Shopify keys, and open every page; a group and an import stay until Settings resets the data, and the links still work
+  after it. A watcher loaded into the server records every connection it opens: the test expects none.
 
 CI runs all of it on pull requests and pushes to `main`, and checks that the migrations match the Prisma schema
 ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
@@ -287,11 +310,11 @@ CI runs all of it on pull requests and pushes to `main`, and checks that the mig
 
 | Real                                                                                           | Stand-in in demo mode and tests                                                                                                    |
 | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Shopify's React Router template, `authenticate.admin`, App Bridge, session storage in Postgres | Demo mode skips authentication (localhost only) and draws its own frame instead of the Shopify admin                               |
+| Shopify's React Router template, `authenticate.admin`, App Bridge, session storage in Postgres | Demo mode skips authentication (localhost only, or the public demo) and draws its own frame instead of the Shopify admin           |
 | Webhook HMAC verification (`authenticate.webhook`)                                             | Tests sign requests with a test secret                                                                                             |
 | The Function, compiled to WebAssembly and run by Shopify's function runner                     | Checkout itself; the admin's checkout preview runs the same engine                                                                 |
 | Every Admin GraphQL operation, validated against the 2026-10 schema with codegen               | `app/services/memory-admin`: answers the same operations from memory, with Shopify's cost-based throttling and its user errors     |
-| Postgres and Prisma migrations                                                                 | —                                                                                                                                  |
+| Postgres and Prisma migrations                                                                 | The public demo runs the same migrations on PGlite (Postgres in WebAssembly), in memory                                            |
 | The theme blocks and the app proxy's signature check                                           | The browser tests serve the blocks from a stand-in shop in demo mode; the integration tests sign proxy requests with a test secret |
 | Emails written to the outbox and the audit log                                                 | No email provider: emails stay queued until one is plugged in                                                                      |
 

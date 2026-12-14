@@ -225,3 +225,19 @@ for a production build, the server is bound to 127.0.0.1 (`npm run start:demo` s
 `SHOPIFY_API_SECRET` it signs nothing it can verify: the webhook secret is random per process. The
 in-memory Admin API holds its state in memory, so the demo data is seeded again on every server start (`demo-seed.server.ts`) through the
 same services and webhook handlers the real app uses.
+
+`DEMO_PUBLIC=true` is the same demo on a public address, for the hosted live demo (`demo-mode.server.ts` has both
+checks). In exchange it refuses to start when `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` or `DATABASE_URL` is set, keeps
+no sessions, answers 404 on the login routes, and:
+
+- **Database in memory.** `db.server.ts` gives Prisma a PGlite driver adapter (`demo-database.server.ts`): Postgres
+  compiled to WebAssembly in the server's memory, with the migrations bundled at build time. New rows get counted
+  ids instead of random cuids, so every server instance seeds the same ids and links work on all of them.
+- **One gate.** Root middleware (`public-demo.server.ts`) sends every request through `DemoGate`: the first request
+  after a cold start seeds the sample shop once, however many arrive together; after an hour or 500 changes the next
+  request starts it again; Settings' reset buttons queue at the same gate. A reset waits for the requests inside
+  (up to 10 seconds) and holds new ones until it is done.
+- **Nothing leaves.** Emails are never handed to a sender in demo mode, and `fetch` to any host but this machine
+  fails (`outbound-guard.server.ts`).
+- **Bounded.** At most 20 groups, 30 rules, 500 employees and 200 rows per import (`demo-limits.server.ts`), and
+  headers for a public site on every response (no framing: the demo draws its own frame, `DemoShell`).

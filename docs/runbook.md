@@ -16,6 +16,46 @@ from a task manager can leave the `react-router dev` process holding port 3000; 
 The demo data is seeded on the first request after the server starts. Settings → _Reset the demo data_ or _Start
 with an empty shop_ starts again without a restart.
 
+## Public demo on Vercel
+
+The `demo` branch runs as the public demo at https://staff-store.arealjagema.com on Vercel's free Hobby plan, with no
+database account: `DEMO_PUBLIC=true` keeps the database in the server's memory (PGlite, Postgres in WebAssembly).
+
+| Vercel setting                     | Value                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| Framework Preset                   | React Router (from `vercel.json`)                                              |
+| Production Branch (Settings → Git) | `demo`                                                                         |
+| Build Command                      | `npm run vercel-build` (from `vercel.json`): `prisma generate`, then the build |
+| Install Command, Output Directory  | defaults                                                                       |
+| Node.js Version                    | 24.x (`engines` in package.json allows 22 and 24, so Vercel picks 24)          |
+| Environment Variables (Production) | `DEMO_PUBLIC=true`, `SHOPIFY_APP_URL=https://staff-store.arealjagema.com`      |
+| Domains                            | `staff-store.arealjagema.com`, with the CNAME record Vercel shows for it       |
+| Ignored Build Step (optional)      | Only build the production branch, so pushes to other branches do not deploy    |
+
+No secret is needed: there is no Shopify login, no database password and no email provider. Do not add
+`SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` or `DATABASE_URL`: the public demo refuses to start next to any of them
+(`.env.demo.example` lists the settings). With the Vercel preset the server build goes to
+`build/server/nodejs_*/index.js` (only when `VERCEL` is set; local builds are unchanged).
+
+How it runs:
+
+- **Cold start.** The first request to a new server instance builds the tables from `prisma/migrations` (bundled
+  into the server at build time) and seeds the sample shop: 3 to 11 seconds, depending on the machine. Requests that arrive meanwhile wait for
+  the same seed (`app/services/demo-gate.server.ts`).
+- **Resets.** The data starts again after an hour, or after 500 changes, on the next request; Settings' buttons do it
+  at once. A reset waits for the requests already running and holds new ones until it is done.
+- **Several instances.** Vercel can run more than one copy of the server; each has its own database. They seed the
+  same rows with the same ids, so links work on any of them, but a change a visitor makes lives on one copy only.
+- **Memory.** Measured on the production build: about 400 MB after the first seed, levelling off near 600 MB after
+  40 resets (each reset ends with a `CHECKPOINT` so Postgres' log, kept in memory, is recycled), and a peak of about
+  1.1 GB while the first request compiles PGlite's WebAssembly. Hobby functions have 2 GB.
+- **Nothing leaves.** Emails stay queued, a `fetch` to any other host fails with `[demo] blocked an outbound request`
+  in the log, and there are no login routes. Seeing that line in the function logs means some code tried to reach
+  out: find it.
+
+To try the same build locally: `npm run build && npm run start:public-demo` (http://localhost:3000, no Docker).
+`npm run test:e2e:public` runs it in a browser on a public address and checks that the server opened no connection.
+
 ## Checkout rules did not reach Shopify
 
 The overview shows "The latest rules did not reach Shopify" when a push failed (`[sync] could not push the checkout
@@ -97,7 +137,8 @@ after 30 to 100 seconds, so keep files under about 500 rows per import and split
 `SHOPIFY_API_KEY` and `SHOPIFY_API_SECRET` come from the app in the Dev Dashboard (the CLI sets them during
 `shopify app dev`; `npm run env -- show` prints them). Only `.env.example` is in git; `.env` is ignored and kept out
 of the Docker image. The docker-compose database password is for local use only. Demo mode never needs either key,
-uses a random webhook secret, listens on 127.0.0.1 only and cannot start on a non-local URL.
+uses a random webhook secret, listens on 127.0.0.1 only and cannot start on a non-local URL. The public demo
+(`DEMO_PUBLIC=true`) may use a public URL, and in exchange refuses to start when either key or `DATABASE_URL` is set.
 
 ## Upgrading the API version
 
