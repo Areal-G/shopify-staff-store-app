@@ -5,6 +5,7 @@ import { DownloadButton } from '../components/DownloadButton';
 import { Chip, Field, Icon, PageHeader, Segmented, SelectField } from '../components/ui';
 import { dayAndTime, plural } from '../lib/format';
 import { MAX_IMPORT_BYTES, validateEmployeeCsv, type CsvFixes, type CsvProblem } from '../lib/employee-csv';
+import { readFormWithin } from '../lib/request-body';
 import { showToast } from '../lib/toast';
 import prisma from '../db.server';
 import { requireAdmin } from '../services/context.server';
@@ -73,6 +74,9 @@ type Result =
   | { step: 'error'; message: string; problems?: CsvProblem[] }
   | { step: 'undone'; toast: string; isError?: boolean };
 
+/** The file, or the checked text sent back with its corrections, with room for the form's other fields. */
+const MAX_IMPORT_FORM_BYTES = 2 * MAX_IMPORT_BYTES + 64_000;
+
 const STATE_OF: Record<ImportPlanKind, LineState> = { NEW: 'new', UPDATE: 'update', UNCHANGED: 'same' };
 
 async function readCsv(form: FormData): Promise<{ csv: string; fileName: string } | { error: string }> {
@@ -127,7 +131,10 @@ function undoneMessage(result: { reverted: number; kept: string[]; failed: strin
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { shop, admin, actor } = await requireAdmin(request);
-  const form = await request.formData();
+  const form = await readFormWithin(request, MAX_IMPORT_FORM_BYTES);
+  if (!form) {
+    return data<Result>({ step: 'error', message: 'The file is larger than 1 MB. Split it into smaller files.' }, 413);
+  }
   const intent = form.get('intent');
 
   if (intent === 'undo') {
