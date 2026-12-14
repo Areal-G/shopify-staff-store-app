@@ -11,6 +11,7 @@ import { audit } from './audit.server';
 import { bumpConfigVersion, currentFunctionConfig, pushFunctionConfigQuietly } from './sync.server';
 import { ConfigTooLargeError } from '../lib/function-config-builder';
 import { periodWindowAt } from '../lib/time-zones';
+import { PERIOD_UNIT } from '../../shared/periods';
 import { adoptTaggedCustomers, GROUP_ORDER, reassignEmployees } from './membership.server';
 
 export type SaveResult<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
@@ -24,7 +25,51 @@ function uniqueField(error: unknown): string | null {
 function describeGroup(group: Pick<Group, 'allowanceCents' | 'period'>, currency: string): string {
   return group.allowanceCents === null
     ? 'no allowance'
-    : `${formatMinorPlain(group.allowanceCents, currency)} per ${group.period.toLowerCase()}`;
+    : `${formatMinorPlain(group.allowanceCents, currency)} ${PERIOD_UNIT[group.period]}`;
+}
+
+type GroupFields = ReturnType<typeof pick>;
+
+export interface FieldChange {
+  label: string;
+  before: string;
+  after: string;
+}
+
+/** What an edit changed, in words: "order cap" from "$250.00" to "$300.00". */
+export function groupChanges(before: GroupFields, after: GroupFields, currency: string): FieldChange[] {
+  const moneyOrNone = (cents: number | null, none: string) =>
+    cents === null ? none : formatMinorPlain(cents, currency);
+  const countOrNone = (value: number | null) => (value === null ? 'no limit' : String(value));
+  const fields: [string, string, string][] = [
+    ['name', before.name, after.name],
+    ['tag', before.customerTag, after.customerTag],
+    ['priority', String(before.priority), String(after.priority)],
+    ['reset', before.period.toLowerCase(), after.period.toLowerCase()],
+    [
+      'allowance',
+      moneyOrNone(before.allowanceCents, 'no allowance'),
+      moneyOrNone(after.allowanceCents, 'no allowance'),
+    ],
+    [
+      'allowance type',
+      before.issueStoreCredit ? 'store credit' : 'tracked balance',
+      after.issueStoreCredit ? 'store credit' : 'tracked balance',
+    ],
+    ['most of one product', countOrNone(before.maxQuantityPerProduct), countOrNone(after.maxQuantityPerProduct)],
+    ['order cap', moneyOrNone(before.maxOrderValueCents, 'no cap'), moneyOrNone(after.maxOrderValueCents, 'no cap')],
+    ['orders per period', countOrNone(before.maxOrdersPerPeriod), countOrNone(after.maxOrdersPerPeriod)],
+  ];
+  return fields.filter(([, from, to]) => from !== to).map(([label, from, to]) => ({ label, before: from, after: to }));
+}
+
+function changeSummary(name: string, changes: FieldChange[]): string {
+  if (changes.length === 0) return `Saved ${name} without changes`;
+  if (changes.length === 1 && changes[0]) {
+    const change = changes[0];
+    return `Changed ${name} ${change.label} from ${change.before} to ${change.after}`;
+  }
+  return `Changed ${name}: ${changes.map((change) => `${change.label} ${change.before} to ${change.after}`).join(', ')}`;
 }
 
 async function afterChange(shop: Shop, admin: AdminClient, groupId?: string, movedEmployeeIds: string[] = []) {
@@ -82,7 +127,7 @@ export async function saveGroup(
         if (existing.period !== input.period) {
           // Spend in the current period would be split across two period keys, and the old period's store
           // credit would still be valid while the new period issues more.
-          const current = periodWindowAt(new Date(), shop.timezone, existing.period).key;
+          const current = periodWindowAt(new Date(), shop.timezone, existing.period, shop.quarterStartMonth).key;
           const entries = await tx.ledgerEntry.count({
             where: { shopDomain: shop.domain, periodKey: current, employee: { groupId: id } },
           });
@@ -100,8 +145,12 @@ export async function saveGroup(
           action: 'group.updated',
           subjectType: 'group',
           subjectId: id,
-          summary: `Updated group ${updated.name} (${describeGroup(updated, shop.currency)})`,
-          detail: { before: pick(existing), after: pick(updated) },
+          summary: changeSummary(updated.name, groupChanges(pick(existing), pick(updated), shop.currency)),
+          detail: {
+            before: pick(existing),
+            after: pick(updated),
+            changes: groupChanges(pick(existing), pick(updated), shop.currency) as unknown as Prisma.InputJsonValue,
+          },
         });
         await bumpConfigVersion(shop.domain, tx);
         await currentFunctionConfig(shop, tx);
@@ -187,7 +236,35 @@ function pick(group: Group) {
     issueStoreCredit: group.issueStoreCredit,
     maxQuantityPerProduct: group.maxQuantityPerProduct,
     maxOrderValueCents: group.maxOrderValueCents,
+    maxOrdersPerPeriod: group.maxOrdersPerPeriod,
+    enabled: group.enabled,
   };
+}
+
+/** Pausing leaves the group out of checkout (no limits, no allowance check); its people keep their history. */
+export async function setGroupEnabled(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  id: string,
+  enabled: boolean,
+): Promise<boolean> {
+  const changed = await prisma.$transaction(async (tx) => {
+    const group = await tx.group.findFirst({ where: { id, shopDomain: shop.domain } });
+    if (!group || group.enabled === enabled) return false;
+    await tx.group.update({ where: { id }, data: { enabled } });
+    await audit(tx, shop.domain, {
+      actor,
+      action: enabled ? 'group.resumed' : 'group.paused',
+      subjectType: 'group',
+      subjectId: id,
+      summary: enabled ? `Turned ${group.name} back on` : `Paused ${group.name}: checkout no longer checks its limits`,
+    });
+    await bumpConfigVersion(shop.domain, tx);
+    return true;
+  });
+  if (changed) await afterChange(shop, admin);
+  return changed;
 }
 
 class FieldError extends Error {
@@ -220,11 +297,15 @@ export async function saveRule(
     name: input.name,
     collections: input.collections,
     allowedTags: [...input.allowedTags],
+    anyGroup: input.anyGroup,
+    maxPerOrder: input.maxPerOrder,
+    mode: input.mode,
     message: input.message,
     enabled: input.enabled,
   };
   const summaryOf = (name: string) =>
-    `${name}: ${input.collections.map((collection) => collection.title).join(', ')} only for ${input.allowedTags.join(', ')}`;
+    `${name} only for ${input.anyGroup ? 'anyone in a group' : input.allowedTags.join(', ')}` +
+    (input.maxPerOrder ? `, up to ${String(input.maxPerOrder)} per order` : '');
   let ruleId: string;
   try {
     ruleId = await prisma.$transaction(async (tx) => {
@@ -263,6 +344,35 @@ export async function saveRule(
   }
   await afterChange(shop, admin);
   return { ok: true, value: { id: ruleId } };
+}
+
+/** Turns a rule off (keeping who paused it and when) or back on. */
+export async function setRuleEnabled(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  id: string,
+  enabled: boolean,
+): Promise<boolean> {
+  const changed = await prisma.$transaction(async (tx) => {
+    const rule = await tx.accessRule.findFirst({ where: { id, shopDomain: shop.domain } });
+    if (!rule || rule.enabled === enabled) return false;
+    await tx.accessRule.update({
+      where: { id },
+      data: enabled ? { enabled, pausedAt: null, pausedBy: null } : { enabled, pausedAt: new Date(), pausedBy: actor },
+    });
+    await audit(tx, shop.domain, {
+      actor,
+      action: enabled ? 'rule.resumed' : 'rule.paused',
+      subjectType: 'rule',
+      subjectId: id,
+      summary: enabled ? `Turned the ${rule.name} rule back on` : `Paused the ${rule.name} rule`,
+    });
+    await bumpConfigVersion(shop.domain, tx);
+    return true;
+  });
+  if (changed) await afterChange(shop, admin);
+  return changed;
 }
 
 export async function deleteRule(shop: Shop, admin: AdminClient, actor: string, id: string): Promise<boolean> {

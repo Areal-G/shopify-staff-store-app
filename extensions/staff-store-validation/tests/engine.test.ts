@@ -39,7 +39,7 @@ describe('readAllowanceSnapshot', () => {
       remainingCents: -5,
       currency: 'USD',
     };
-    expect(readAllowanceSnapshot(snapshot)).toEqual(snapshot);
+    expect(readAllowanceSnapshot(snapshot)).toEqual({ ...snapshot, orders: 0 });
     expect(readAllowanceSnapshot({ ...snapshot, remainingCents: '5' })).toBeNull();
     expect(readAllowanceSnapshot('{"v":1}')).toBeNull();
   });

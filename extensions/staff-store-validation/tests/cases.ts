@@ -107,14 +107,18 @@ function input({
   } as unknown as CartValidationsGenerateRunInput;
 }
 
-const snapshot = (remainingCents: number, periodKey = '2026-Q4', groupTag = 'staff') => ({
+const snapshot = (remainingCents: number | null, periodKey = '2026-Q4', groupTag = 'staff', orders?: number) => ({
   v: 1,
   groupTag,
   period: 'QUARTER',
   periodKey,
   remainingCents,
   currency: 'USD',
+  ...(orders === undefined ? {} : { orders }),
 });
+
+/** The Staff group paid by store credit: no balance checked at checkout, staff pay the rest by card. */
+const STORE_CREDIT_STAFF = { ...CONFIG.groups[1], allowanceCents: null };
 
 export interface Case {
   name: string;
@@ -163,7 +167,7 @@ export const CASES: Case[] = [
         { product: FLEECE, quantity: 2 },
       ],
     }),
-    errors: ['You can buy at most 3 of Staff Fleece per order (you have 4).'],
+    errors: ['Staff Fleece: you can buy up to 3 with your Staff account.'],
   },
   {
     name: 'order-value-limit',
@@ -173,7 +177,7 @@ export const CASES: Case[] = [
       customer: { tags: ['staff'], allowance: snapshot(50000) },
       lines: [{ product: MUG, quantity: 3 }],
     }),
-    errors: ['Staff orders are limited to $300.00. This cart is $350.00.'],
+    errors: ['Staff orders can be up to $300.00. This one is $350.00.'],
   },
   {
     name: 'allowance-exceeded',
@@ -183,7 +187,7 @@ export const CASES: Case[] = [
       customer: { tags: ['staff'], allowance: snapshot(12000) },
       lines: [{ product: MUG, quantity: 2 }],
     }),
-    errors: ['This order ($250.00) is more than your remaining quarterly allowance ($120.00).'],
+    errors: ['This order is $250.00. You have $120.00 left of your Staff allowance.'],
   },
   {
     name: 'allowance-used-up',
@@ -193,7 +197,7 @@ export const CASES: Case[] = [
       customer: { tags: ['staff'], allowance: snapshot(0) },
       lines: [{ product: MUG, quantity: 1 }],
     }),
-    errors: ['You have used your quarterly allowance. It renews at the start of the next quarter.'],
+    errors: ['You have used your Staff allowance. It starts again at the next reset.'],
   },
   {
     name: 'exactly-the-remaining-allowance',
@@ -272,8 +276,8 @@ export const CASES: Case[] = [
       lines: [{ product: MUG, quantity: 2 }],
     }),
     errors: [
-      'Staff orders are limited to $300.00. This cart is $600.00.',
-      'This order ($600.00) is more than your remaining quarterly allowance ($500.00).',
+      'Staff orders can be up to $300.00. This one is $600.00.',
+      'This order is $600.00. You have $500.00 left of your Staff allowance.',
     ],
   },
   {
@@ -289,7 +293,7 @@ export const CASES: Case[] = [
         groups: [{ ...CONFIG.groups[0], maxQuantityPerProduct: 2, maxOrderValueCents: null }],
       },
     }),
-    errors: ['You can buy at most 2 of Coffee Beans 12-Pack per order (you have 3).'],
+    errors: ['Coffee Beans 12-Pack: you can buy up to 2 with your B2B Gold account.'],
   },
   {
     name: 'message-names-the-product-twice',
@@ -327,6 +331,91 @@ export const CASES: Case[] = [
     description: 'A config the Function cannot read blocks checkout instead of selling restricted products',
     input: input({ subtotal: '60.00', lines: [{ product: MUG, quantity: 1 }], config: { v: 99 } }),
     errors: ['Checkout is unavailable right now. Please try again in a few minutes.'],
+  },
+  {
+    name: 'warn-only-lets-everything-through',
+    description: 'In Warn only mode checkout never stops a cart (the bag shows the messages, orders are logged)',
+    input: input({
+      subtotal: '600.00',
+      customer: { tags: ['b2b-gold'] },
+      lines: [
+        { product: FLEECE, quantity: 9 },
+        { product: COFFEE, quantity: 1 },
+      ],
+      config: { ...CONFIG, mode: 'WARN' },
+    }),
+    errors: [],
+  },
+  {
+    name: 'warn-only-still-blocks-unreadable-config',
+    description: 'Warn only does not hide a config the Function cannot read',
+    input: input({ subtotal: '60.00', lines: [{ product: MUG, quantity: 1 }], config: { v: 99, mode: 'WARN' } }),
+    errors: ['Checkout is unavailable right now. Please try again in a few minutes.'],
+  },
+  {
+    name: 'store-credit-group-pays-the-rest-by-card',
+    description: 'A store credit group has no balance at checkout: an order above the credit goes through',
+    input: input({
+      subtotal: '280.00',
+      customer: { tags: ['staff'], allowance: snapshot(null) },
+      lines: [{ product: FLEECE, quantity: 2 }],
+      config: { ...CONFIG, groups: [CONFIG.groups[0], STORE_CREDIT_STAFF] },
+    }),
+    errors: [],
+  },
+  {
+    name: 'orders-per-period',
+    description: 'A group allowed 2 orders a quarter cannot place a third',
+    input: input({
+      subtotal: '40.00',
+      customer: { tags: ['staff'], allowance: snapshot(30000, '2026-Q4', 'staff', 2) },
+      lines: [{ product: FLEECE, quantity: 1 }],
+      config: { ...CONFIG, groups: [CONFIG.groups[0], { ...CONFIG.groups[1], maxOrdersPerPeriod: 2 }] },
+    }),
+    errors: ['Staff accounts can place 2 orders before the next reset. This would be one more.'],
+  },
+  {
+    name: 'orders-per-period-new-period',
+    description: 'Orders counted last quarter do not count in the new one',
+    input: input({
+      date: '2027-01-02',
+      subtotal: '40.00',
+      customer: { tags: ['staff'], allowance: snapshot(30000, '2026-Q4', 'staff', 2) },
+      lines: [{ product: FLEECE, quantity: 1 }],
+      config: { ...CONFIG, groups: [CONFIG.groups[0], { ...CONFIG.groups[1], maxOrdersPerPeriod: 2 }] },
+    }),
+    errors: [],
+  },
+  {
+    name: 'edited-messages',
+    description: 'Messages edited in Settings are used, with {limit}, {total}, {group} and {product} filled in',
+    input: input({
+      subtotal: '350.00',
+      customer: { tags: ['staff'], allowance: snapshot(50000) },
+      lines: [{ product: FLEECE, quantity: 4 }],
+      config: {
+        ...CONFIG,
+        messages: {
+          quantity: 'Max {limit} of {product} for {group}.',
+          orderCap: '{group} cap: {limit}. Your bag: {total}.',
+        },
+      },
+    }),
+    errors: ['Max 3 of Staff Fleece for Staff.', 'Staff cap: $300.00. Your bag: $350.00.'],
+  },
+  {
+    name: 'per-order-limit-on-a-collection',
+    description: 'A rule that lets the groups buy a collection, 2 items per order across it',
+    input: input({
+      subtotal: '45.00',
+      customer: { tags: ['staff'], allowance: snapshot(50000) },
+      lines: [{ product: COFFEE, quantity: 3 }],
+      config: {
+        ...CONFIG,
+        rules: [{ ...CONFIG.rules[1], allowedTags: ['b2b-gold', 'staff'], message: null, maxPerOrder: 2 }],
+      },
+    }),
+    errors: ['Wholesale packs: you can buy up to 2 per order.'],
   },
 ];
 

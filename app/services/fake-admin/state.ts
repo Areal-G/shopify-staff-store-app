@@ -19,6 +19,18 @@ export interface FakeCollection {
   productsCount: number;
 }
 
+export interface FakeProduct {
+  id: string;
+  title: string;
+  priceCents: number;
+  collectionIds: string[];
+}
+
+export interface FakeThemeFile {
+  filename: string;
+  content: string;
+}
+
 export interface FakeValidation {
   id: string;
   title: string;
@@ -48,6 +60,9 @@ export interface FakeShopState {
   shop: { name: string; myshopifyDomain: string; currencyCode: string; ianaTimezone: string };
   functionHandles: string[];
   collections: FakeCollection[];
+  products: FakeProduct[];
+  /** Files of the live theme, for the account-block check. */
+  themeFiles: FakeThemeFile[];
   customers: Map<string, FakeCustomer>;
   validations: Map<string, FakeValidation>;
   storeCredit: Map<string, FakeStoreCreditAccount>;
@@ -58,25 +73,29 @@ export interface FakeShopState {
 
 export const DEMO_SHOP_DOMAIN = 'fernhill-supply.myshopify.com';
 
+// Fernhill's people. Staff and managers carry their group tag; trade customers carry b2b-gold; the retail
+// customers have no tag (Priya Shah gets "staff" from the demo seed, as if tagged in the Shopify admin).
 const STAFF = [
   ['Ana', 'Silva'],
-  ['Ben', 'Okafor'],
-  ['Chloe', 'Martin'],
-  ['Dev', 'Patel'],
-  ['Elena', 'Rossi'],
-  ['Farah', 'Haddad'],
-  ['Gus', 'Lindqvist'],
+  ['Tom', 'Becker'],
+  ['Lucia', 'Fernandez'],
   ['Hana', 'Kim'],
+  ['Elena', 'Rossi'],
+  ['Chloe', 'Martin'],
   ['Ivan', 'Novak'],
   ['Jade', 'Moreau'],
-  ['Kofi', 'Mensah'],
-  ['Lucia', 'Fernandez'],
+] as const;
+
+const MANAGERS = [
+  ['Ben', 'Okafor'],
+  ['Ama', 'Mensah'],
+  ['Gus', 'Lindqvist'],
 ] as const;
 
 const TRADE = [
+  ['Kenji', 'Ito', 'Ito Ramen Bar'],
   ['Marco', 'Bianchi', 'Bianchi Cafe'],
   ['Nora', 'Walsh', 'Walsh & Daughters'],
-  ['Omar', 'Aziz', 'Aziz Market'],
 ] as const;
 
 const RETAIL = [
@@ -84,6 +103,31 @@ const RETAIL = [
   ['Quinn', 'Doyle'],
   ['Rosa', 'Alvarez'],
 ] as const;
+
+const COLLECTION = {
+  uniforms: 'gid://shopify/Collection/4101',
+  wholesale: 'gid://shopify/Collection/4102',
+  samples: 'gid://shopify/Collection/4103',
+  clearance: 'gid://shopify/Collection/4104',
+  accessories: 'gid://shopify/Collection/4105',
+  kitchen: 'gid://shopify/Collection/4106',
+} as const;
+
+const PRODUCTS: [string, number, (keyof typeof COLLECTION)[]][] = [
+  ['Chef jacket', 4500, ['uniforms']],
+  ['Bib apron', 2200, ['uniforms']],
+  ['Kitchen clogs', 6800, ['uniforms']],
+  ['Safety boots', 12900, ['uniforms']],
+  ['Coffee beans 5 kg', 12000, ['wholesale']],
+  ['Olive oil 10 L', 9600, ['wholesale']],
+  ['Spice sampler', 1800, ['samples']],
+  ['Tea sampler', 1500, ['samples']],
+  ['Copper pan (last season)', 5400, ['clearance', 'kitchen']],
+  ['Wool scarf', 3000, ['accessories']],
+  ['Canvas tote', 1900, ['accessories']],
+  ['Chef knife 8"', 8900, ['kitchen']],
+  ['Cutting board', 3400, ['kitchen']],
+];
 
 function customer(id: number, firstName: string, lastName: string, email: string, tags: string[]): FakeCustomer {
   return { id: `gid://shopify/Customer/${id}`, email, firstName, lastName, tags, metafields: new Map() };
@@ -97,6 +141,14 @@ export function createDemoShop(domain = DEMO_SHOP_DOMAIN): FakeShopState {
     const c = customer(id++, first, last, `${first.toLowerCase()}.${last.toLowerCase()}@fernhill.example`, ['staff']);
     customers.set(c.id, c);
   }
+  for (const [first, last] of MANAGERS) {
+    const c = customer(id++, first, last, `${first.toLowerCase()}.${last.toLowerCase()}@fernhill.example`, [
+      'managers',
+    ]);
+    customers.set(c.id, c);
+  }
+  // Fixed IDs: trade customers from 7013, retail from 7016 (Priya Shah).
+  id = 7013;
   for (const [first, last, company] of TRADE) {
     const slug = company.toLowerCase().replace(/[^a-z]+/g, '');
     const c = customer(id++, first, last, `${first.toLowerCase()}@${slug}.example`, ['b2b-gold']);
@@ -115,11 +167,35 @@ export function createDemoShop(domain = DEMO_SHOP_DOMAIN): FakeShopState {
     },
     functionHandles: ['staff-store-validation'],
     collections: [
-      { id: 'gid://shopify/Collection/4101', title: 'Staff Uniforms', productsCount: 14 },
-      { id: 'gid://shopify/Collection/4102', title: 'Wholesale Packs', productsCount: 9 },
-      { id: 'gid://shopify/Collection/4103', title: 'Staff Samples', productsCount: 6 },
-      { id: 'gid://shopify/Collection/4104', title: 'Winter Collection', productsCount: 42 },
-      { id: 'gid://shopify/Collection/4105', title: 'Gift Cards', productsCount: 3 },
+      { id: COLLECTION.uniforms, title: 'Staff Uniforms', productsCount: 24 },
+      { id: COLLECTION.wholesale, title: 'Wholesale Packs', productsCount: 9 },
+      { id: COLLECTION.samples, title: 'Samples', productsCount: 6 },
+      { id: COLLECTION.clearance, title: 'Clearance', productsCount: 12 },
+      { id: COLLECTION.accessories, title: 'Accessories', productsCount: 18 },
+      { id: COLLECTION.kitchen, title: 'Kitchen', productsCount: 42 },
+    ],
+    products: PRODUCTS.map(([title, priceCents, collections], index) => ({
+      id: `gid://shopify/Product/${String(8001 + index)}`,
+      title,
+      priceCents,
+      collectionIds: collections.map((key) => COLLECTION[key]),
+    })),
+    themeFiles: [
+      {
+        filename: 'templates/customers/account.json',
+        content: JSON.stringify({
+          sections: {
+            main: {
+              type: 'main-account',
+              blocks: {
+                allowance: {
+                  type: 'shopify://apps/staff-store/blocks/staff-allowance/00000000-0000-0000-0000-000000000000',
+                },
+              },
+            },
+          },
+        }),
+      },
     ],
     customers,
     validations: new Map(),

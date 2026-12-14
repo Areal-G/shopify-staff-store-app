@@ -1,7 +1,7 @@
 // Keeps Shopify in step with the app: the checkout validation that runs the Function, and the two JSON
 // metafields on it (the rules, and the input-query variables).
 
-import type { Shop } from '@prisma/client';
+import type { EnforcementMode, Shop } from '@prisma/client';
 import prisma from '../db.server';
 import { CONFIG_KEY, INPUT_VARIABLES_KEY, METAFIELD_NAMESPACE } from '../../shared/function-config';
 import { buildFunctionConfig } from '../lib/function-config-builder';
@@ -12,16 +12,22 @@ import { audit } from './audit.server';
 export const FUNCTION_HANDLE = 'staff-store-validation';
 export const VALIDATION_TITLE = 'Staff store rules';
 
-type Db = Pick<typeof prisma, 'group' | 'accessRule'>;
+type Db = Pick<typeof prisma, 'group' | 'accessRule' | 'shop'>;
 
 /** Builds the config from the database; throws ConfigTooLargeError when it would not fit the Function. */
-export async function currentFunctionConfig(shop: Shop, db: Db = prisma) {
+export async function currentFunctionConfig(shop: Pick<Shop, 'domain'>, db: Db = prisma) {
+  const row = await db.shop.findUniqueOrThrow({ where: { domain: shop.domain } });
   const groups = await db.group.findMany({ where: { shopDomain: shop.domain } });
   const rules = await db.accessRule.findMany({ where: { shopDomain: shop.domain }, orderBy: { createdAt: 'asc' } });
   return buildFunctionConfig(
-    shop.currency,
+    row.currency,
     groups,
     rules.map((rule) => ({ ...rule, collections: rule.collections as { id: string; title: string }[] })),
+    {
+      mode: row.enforcementMode === 'WARN' ? 'WARN' : 'BLOCK',
+      quarterStartMonth: row.quarterStartMonth,
+      messages: row.checkoutMessages,
+    },
   );
 }
 
@@ -71,7 +77,12 @@ export async function bumpConfigVersion(shopDomain: string, db: Pick<typeof pris
  * once, so a failure later never leaves a second validation behind. The rules are written before it goes
  * live, so it never runs without them.
  */
-export async function enableCheckoutRules(shop: Shop, admin: AdminClient, actor: string): Promise<Shop> {
+export async function enableCheckoutRules(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  options: { audit?: boolean } = {},
+): Promise<Shop> {
   let validationId = shop.validationId;
   if (!validationId) {
     const validation = await createValidation(admin, FUNCTION_HANDLE, VALIDATION_TITLE);
@@ -83,8 +94,14 @@ export async function enableCheckoutRules(shop: Shop, admin: AdminClient, actor:
   return prisma.$transaction(async (tx) => {
     const updated = await tx.shop.update({
       where: { domain: shop.domain },
-      data: { validationId, validationEnabled: true },
+      // Turning the validation on from elsewhere (an older page, the seed) means blocking.
+      data: {
+        validationId,
+        validationEnabled: true,
+        ...(shop.enforcementMode === 'OFF' ? { enforcementMode: 'BLOCK' as const } : {}),
+      },
     });
+    if (options.audit === false) return updated;
     await audit(tx, shop.domain, {
       actor,
       action: 'checkout_rules.enabled',
@@ -96,10 +113,59 @@ export async function enableCheckoutRules(shop: Shop, admin: AdminClient, actor:
   });
 }
 
-export async function disableCheckoutRules(shop: Shop, admin: AdminClient, actor: string): Promise<Shop> {
+export const MODE_LABEL: Record<EnforcementMode, string> = {
+  BLOCK: 'Block checkout',
+  WARN: 'Warn only',
+  OFF: 'Off',
+};
+
+/**
+ * Block and Warn only both need the validation running in Shopify (Warn only so the rules and messages stay
+ * in place, with the Function letting carts through); Off turns it off. Balances count orders in every mode.
+ */
+export async function setEnforcementMode(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  mode: EnforcementMode,
+): Promise<Shop> {
+  if (mode === shop.enforcementMode && (mode === 'OFF') === !shop.validationEnabled) return shop;
+  const before = shop.enforcementMode;
+  await prisma.shop.update({ where: { domain: shop.domain }, data: { enforcementMode: mode } });
+  await bumpConfigVersion(shop.domain);
+  const next = { ...shop, enforcementMode: mode };
+  try {
+    if (mode === 'OFF') await disableCheckoutRules(next, admin, actor, { audit: false });
+    else if (shop.validationEnabled) await pushFunctionConfig(next, admin);
+    else await enableCheckoutRules(next, admin, actor, { audit: false });
+  } catch (error) {
+    // Shopify refused: keep what checkout really does.
+    await prisma.shop.update({ where: { domain: shop.domain }, data: { enforcementMode: before } });
+    throw error;
+  }
+  await audit(prisma, shop.domain, {
+    actor,
+    action: 'checkout_rules.mode_changed',
+    subjectType: 'shop',
+    summary: `Changed what checkout does from ${MODE_LABEL[before]} to ${MODE_LABEL[mode]}`,
+    detail: { before, after: mode },
+  });
+  return prisma.shop.findUniqueOrThrow({ where: { domain: shop.domain } });
+}
+
+export async function disableCheckoutRules(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  options: { audit?: boolean } = {},
+): Promise<Shop> {
   if (shop.validationId) await setValidationEnabled(admin, shop.validationId, false);
   return prisma.$transaction(async (tx) => {
-    const updated = await tx.shop.update({ where: { domain: shop.domain }, data: { validationEnabled: false } });
+    const updated = await tx.shop.update({
+      where: { domain: shop.domain },
+      data: { validationEnabled: false, enforcementMode: 'OFF' },
+    });
+    if (options.audit === false) return updated;
     await audit(tx, shop.domain, {
       actor,
       action: 'checkout_rules.disabled',

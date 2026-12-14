@@ -104,7 +104,7 @@
           "validationAdd": {
             "errors": [
               {
-                "message": "You can buy at most 2 of Coffee Beans 12-Pack per order (you have 3).",
+                "message": "Coffee Beans 12-Pack: you can buy up to 2 with your B2B Gold account.",
                 "target": "$.cart"
               }
             ]

@@ -121,7 +121,7 @@
           "validationAdd": {
             "errors": [
               {
-                "message": "This order ($250.00) is more than your remaining quarterly allowance ($120.00).",
+                "message": "This order is $250.00. You have $120.00 left of your Staff allowance.",
                 "target": "$.cart"
               }
             ]

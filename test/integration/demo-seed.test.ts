@@ -1,30 +1,80 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFunctionConfig } from '../../shared/function-config';
 import { demoAdminApi, DEMO_SHOP_DOMAIN } from '../../app/services/demo.server';
 import { seedDemoData } from '../../app/services/demo-seed.server';
 import { action as demoReset } from '../../app/routes/app.demo.reset';
 import { resetDatabase, prisma } from '../support/db';
+import { balanceFor } from '../../app/services/allowances.server';
+import { attentionItems, groupUsage, periodInfo, spendingByMonth } from '../../app/services/overview.server';
 
 describe('demo data', () => {
-  it('seeds a consistent shop: database and fake Shopify agree', async () => {
+  it('seeds a consistent shop: database and fake Shopify agree, with the numbers on the boards', async () => {
+    const now = new Date('2026-12-14T17:00:00Z');
+    vi.setSystemTime(now);
     await resetDatabase();
-    await seedDemoData('seeded', new Date('2026-12-12T12:00:00Z'));
+    await seedDemoData('seeded', now);
     const shop = await prisma.shop.findUniqueOrThrow({ where: { domain: DEMO_SHOP_DOMAIN } });
-    expect(shop).toMatchObject({ validationEnabled: true, currency: 'USD', timezone: 'America/New_York' });
+    expect(shop).toMatchObject({
+      validationEnabled: true,
+      enforcementMode: 'BLOCK',
+      name: 'Fernhill Supply Co.',
+      currency: 'USD',
+      timezone: 'America/New_York',
+    });
     expect(await prisma.group.count()).toBe(3);
-    expect(await prisma.accessRule.count()).toBe(3);
-    // 12 imported, Kofi and Lucia (already tagged staff) and Omar (b2b-gold) found when their groups were
-    // created, and Priya tagged in Shopify.
+    expect(await prisma.accessRule.count()).toBe(4);
     expect(await prisma.employee.count({ where: { status: 'ACTIVE' } })).toBe(16);
-    expect(await prisma.employee.count({ where: { groupId: null } })).toBe(0);
+
+    const usage = await groupUsage(shop, now);
+    const byName = Object.fromEntries(usage.map((group) => [group.name, group]));
+    expect(byName.Staff).toMatchObject({ people: 11, spentCents: 298600, totalCents: 565000 });
+    expect(byName.Managers).toMatchObject({ people: 2, spentCents: 41500, totalCents: 200000 });
+    expect(byName['Trade gold']).toMatchObject({ people: 3, ordersCents: 186000, totalCents: null });
+
+    const info = periodInfo(shop, 'QUARTER', now);
+    const months = await spendingByMonth(shop, info.window, usage, now);
+    expect(months.map((month) => month.label)).toEqual(['Oct', 'Nov', 'Dec']);
+    expect(months.map((month) => month.values.map((value) => value.cents))).toEqual([
+      [12000, 90500],
+      [18000, 114000],
+      [11500, 94100],
+    ]);
+
+    expect(await attentionItems(shop, now)).toMatchObject({ lowBalance: 3, noAccount: 2, unconfirmedCredit: 1 });
+
+    const hana = await prisma.employee.findFirstOrThrow({
+      where: { email: 'hana.kim@fernhill.example' },
+      include: { group: true },
+    });
+    const balance = await balanceFor(shop, hana, now);
+    expect(balance?.summary.remainingCents).toBe(17700);
+    const orders = await prisma.ledgerEntry.findMany({
+      where: { employeeId: hana.id, kind: 'SPEND' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(orders.map((order) => [order.orderName, order.itemCount])).toEqual([
+      ['#5007', 2],
+      ['#5006', 3],
+    ]);
 
     const fake = demoAdminApi();
     const config = readFunctionConfig(fake.metafield(shop.validationId ?? '', 'config'));
     expect(config?.groups.map((group) => group.tag)).toEqual(['managers', 'staff', 'b2b-gold']);
-    // Ana moved from staff to managers in Shopify too.
-    expect(fake.customer('gid://shopify/Customer/7001')?.tags).toEqual(['managers']);
-    expect(fake.storeCreditBalance('gid://shopify/Customer/7001')).toBe(100000);
-    expect(await prisma.ledgerEntry.count({ where: { storeCreditStatus: { not: 'ISSUED' } } })).toBe(0);
+    // Ben carries both tags and is in Managers; managers got their store credit.
+    expect(fake.customer('gid://shopify/Customer/7009')?.tags).toEqual(['managers', 'staff']);
+    expect(fake.storeCreditBalance('gid://shopify/Customer/7009')).toBe(100000);
+
+    // Today's audit log, newest first, as on the Audit log board.
+    const today = await prisma.auditEvent.findMany({
+      where: { createdAt: { gte: new Date('2026-12-14T05:00:00Z') } },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(today.map((event) => event.summary)).toEqual([
+      'Issued $1,000.00 store credit each to Ama Mensah and Ben Okafor',
+      'Topped up Hana Kim by $150.00: "Safety boots"',
+      'Priya Shah joined Staff because their customer got the tag staff',
+      'Order #5002 cancelled: $96.50 back to Ben Okafor',
+    ]);
   });
 
   it('has no reset route outside demo mode', async () => {

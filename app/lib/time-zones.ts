@@ -3,7 +3,7 @@
 
 import {
   formatLocalDate,
-  parseLocalDate,
+  parsePeriodKey,
   periodDates,
   periodKey,
   type LocalDate,
@@ -83,14 +83,19 @@ export interface PeriodWindow {
   end: Date;
 }
 
-export function periodWindowAt(instant: Date, timeZone: string, period: Period): PeriodWindow {
-  return periodWindowForDate(localDateAt(instant, timeZone), timeZone, period);
+export function periodWindowAt(instant: Date, timeZone: string, period: Period, quarterStartMonth = 1): PeriodWindow {
+  return periodWindowForDate(localDateAt(instant, timeZone), timeZone, period, quarterStartMonth);
 }
 
-export function periodWindowForDate(date: LocalDate, timeZone: string, period: Period): PeriodWindow {
-  const { start, next } = periodDates(date, period);
+export function periodWindowForDate(
+  date: LocalDate,
+  timeZone: string,
+  period: Period,
+  quarterStartMonth = 1,
+): PeriodWindow {
+  const { start, next } = periodDates(date, period, quarterStartMonth);
   return {
-    key: periodKey(date, period),
+    key: periodKey(date, period, quarterStartMonth),
     period,
     startDate: formatLocalDate(start),
     nextStartDate: formatLocalDate(next),
@@ -100,12 +105,22 @@ export function periodWindowForDate(date: LocalDate, timeZone: string, period: P
 }
 
 /** Window for a stored period key ("2026-Q4"). Null when the key does not belong to the period. */
-export function periodWindowForKey(key: string, timeZone: string, period: Period): PeriodWindow | null {
-  const match = /^(\d{4})(?:-(\d{2})|-Q([1-4]))?$/.exec(key);
-  if (!match) return null;
-  const month = match[2] ? Number(match[2]) : match[3] ? (Number(match[3]) - 1) * 3 + 1 : 1;
-  const date = parseLocalDate(`${match[1] ?? ''}-${String(month).padStart(2, '0')}-01`);
+export function periodWindowForKey(
+  key: string,
+  timeZone: string,
+  period: Period,
+  quarterStartMonth = 1,
+): PeriodWindow | null {
+  const date = parsePeriodKey(key, period);
   if (!date) return null;
-  const window = periodWindowForDate(date, timeZone, period);
+  const window = periodWindowForDate(date, timeZone, period, quarterStartMonth);
   return window.key === key ? window : null;
+}
+
+/** Whole days from an instant until the window ends, counted in the shop's calendar ("resets in 17 days"). */
+export function daysUntil(end: Date, timeZone: string, now = new Date()): number {
+  const today = localDateAt(now, timeZone);
+  const last = localDateAt(end, timeZone);
+  const index = (date: LocalDate) => Date.UTC(date.year, date.month - 1, date.day) / 86_400_000;
+  return Math.max(0, Math.round(index(last) - index(today)));
 }

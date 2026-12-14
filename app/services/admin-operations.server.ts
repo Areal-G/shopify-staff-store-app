@@ -2,14 +2,17 @@
 // against the Admin API schema by `npm run graphql-codegen`, which writes app/types/admin.generated.d.ts.
 // The fake Admin API (app/services/fake-admin) answers exactly these operations.
 
-import { minorToDecimal } from '../../shared/money';
+import { decimalToMinor, minorToDecimal } from '../../shared/money';
 import type {
   CollectionsListQuery,
   CustomerByEmailQuery,
   CustomerByIdQuery,
   CustomerCreateMutation,
   CustomersByTagQuery,
+  MainThemeFilesQuery,
   MetafieldsSetMutation,
+  ProductCollectionsQuery,
+  ProductsSearchQuery,
   ShopInfoQuery,
   StoreCreditCreditMutation,
   StoreCreditDebitMutation,
@@ -242,6 +245,66 @@ export const STORE_CREDIT_DEBIT = `#graphql
   }
 `;
 
+export const PRODUCTS_SEARCH = `#graphql
+  query ProductsSearch($query: String) {
+    products(first: 20, query: $query, sortKey: TITLE) {
+      nodes {
+        id
+        title
+        priceRangeV2 {
+          minVariantPrice {
+            amount
+            currencyCode
+          }
+        }
+        collections(first: 20) {
+          nodes {
+            id
+            title
+          }
+        }
+      }
+    }
+  }
+`;
+
+export const PRODUCT_COLLECTIONS = `#graphql
+  query ProductCollections($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      ... on Product {
+        id
+        title
+        collections(first: 50) {
+          nodes {
+            id
+          }
+        }
+      }
+    }
+  }
+`;
+
+export const MAIN_THEME_FILES = `#graphql
+  query MainThemeFiles($filenames: [String!]!) {
+    themes(first: 1, roles: [MAIN]) {
+      nodes {
+        id
+        name
+        files(filenames: $filenames, first: 10) {
+          nodes {
+            filename
+            body {
+              ... on OnlineStoreThemeFileBodyText {
+                content
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+`;
+
 export interface ShopifyCustomer {
   id: string;
   email: string | null;
@@ -279,6 +342,59 @@ export async function listCollections(admin: AdminClient, search?: string) {
     title: node.title,
     productsCount: node.productsCount?.count ?? 0,
   }));
+}
+
+export interface ProductSummary {
+  id: string;
+  title: string;
+  priceCents: number;
+  collections: { id: string; title: string }[];
+}
+
+/** Products for the checkout preview's "Add product", with their price and collections. */
+export async function searchProducts(admin: AdminClient, search?: string): Promise<ProductSummary[]> {
+  const data = await admin.request<ProductsSearchQuery>(PRODUCTS_SEARCH, {
+    query: search ? `title:*${search.replace(/[*"\\]/g, '')}*` : null,
+  });
+  return data.products.nodes.map((node) => {
+    const price = node.priceRangeV2.minVariantPrice;
+    return {
+      id: node.id,
+      title: node.title,
+      priceCents: decimalToMinor(price.amount, price.currencyCode) ?? 0,
+      collections: node.collections.nodes.map((collection) => ({ id: collection.id, title: collection.title })),
+    };
+  });
+}
+
+/** Which collections each product is in, for checking a storefront bag against the access rules. */
+export async function productCollections(admin: AdminClient, ids: readonly string[]) {
+  if (ids.length === 0) return new Map<string, { title: string; collectionIds: string[] }>();
+  const data = await admin.request<ProductCollectionsQuery>(PRODUCT_COLLECTIONS, { ids: [...ids].slice(0, 100) });
+  const map = new Map<string, { title: string; collectionIds: string[] }>();
+  for (const node of data.nodes) {
+    if (!node || !('collections' in node)) continue;
+    map.set(node.id, { title: node.title, collectionIds: node.collections.nodes.map((collection) => collection.id) });
+  }
+  return map;
+}
+
+export const ACCOUNT_BLOCK_TYPE = 'staff-allowance';
+
+/**
+ * Whether the live theme shows the "My staff allowance" block: the customer account template (or the
+ * theme's settings, where app embeds live) mentions the block. Null when the theme cannot be read.
+ */
+export async function accountBlockInTheme(admin: AdminClient): Promise<boolean | null> {
+  const data = await admin.request<MainThemeFilesQuery>(MAIN_THEME_FILES, {
+    filenames: ['templates/customers/account.json', 'config/settings_data.json'],
+  });
+  const theme = data.themes?.nodes[0];
+  if (!theme) return null;
+  return (theme.files?.nodes ?? []).some((file) => {
+    const content = 'content' in file.body ? file.body.content : '';
+    return content.includes(`/blocks/${ACCOUNT_BLOCK_TYPE}/`);
+  });
 }
 
 /** Exact email match. The search syntax quotes the value so commas or spaces cannot widen it. */

@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { decimalToMinor, minorDigits } from '../../shared/money';
+import { checkMessage, MESSAGE_KEYS, type MessageKey } from '../../shared/messages';
 import { PERIODS } from '../../shared/periods';
 
 export type FieldErrors = Record<string, string>;
@@ -67,11 +68,12 @@ export function parseGroupForm(form: FormData, currency: string) {
       name: z.string().min(1, 'Give the group a name').max(60, 'Keep the name under 60 characters'),
       customerTag: tag,
       priority: z.coerce.number().int('Priority is a whole number').min(0).max(1000),
-      period: z.enum(PERIODS as unknown as ['MONTH', 'QUARTER', 'YEAR'], 'Choose a period'),
+      period: z.enum(PERIODS as unknown as ['MONTH', 'QUARTER', 'YEAR', 'NEVER'], 'Choose a period'),
       allowanceCents: money(currency, 'The allowance'),
       issueStoreCredit: z.boolean(),
       maxQuantityPerProduct: positiveIntOrNull('The quantity limit'),
       maxOrderValueCents: money(currency, 'The order limit'),
+      maxOrdersPerPeriod: positiveIntOrNull('The order count'),
     })
     .refine((group) => !(group.issueStoreCredit && group.allowanceCents === null), {
       error: 'Set an allowance to issue it as store credit',
@@ -88,9 +90,13 @@ export function parseGroupForm(form: FormData, currency: string) {
     priority: text(form, 'priority') || '100',
     period: text(form, 'period'),
     allowanceCents: text(form, 'allowance'),
-    issueStoreCredit: form.get('issueStoreCredit') === 'on' || form.get('issueStoreCredit') === 'true',
+    issueStoreCredit:
+      form.get('issueStoreCredit') === 'on' ||
+      form.get('issueStoreCredit') === 'true' ||
+      form.get('allowanceMode') === 'credit',
     maxQuantityPerProduct: text(form, 'maxQuantityPerProduct'),
     maxOrderValueCents: text(form, 'maxOrderValue'),
+    maxOrdersPerPeriod: text(form, 'maxOrdersPerPeriod'),
   });
   return parsed.success
     ? ({ ok: true, data: parsed.data } as const)
@@ -99,39 +105,64 @@ export function parseGroupForm(form: FormData, currency: string) {
 
 export type GroupInput = Extract<ReturnType<typeof parseGroupForm>, { ok: true }>['data'];
 
+/**
+ * The rule builder reads as a sentence: "Only [groups] can buy from [collection]", optionally "up to [n] per
+ * order", and "Anyone in a group" instead of naming groups. Group choices arrive as their tags.
+ */
 export function parseRuleForm(form: FormData, collectionsById: Map<string, string>) {
   const schema = z.object({
-    name: z.string().min(1, 'Give the rule a name').max(80, 'Keep the name under 80 characters'),
     collectionIds: z
       .array(z.string())
-      .min(1, 'Choose at least one collection')
+      .min(1, 'Pick a collection')
       .max(100, 'A rule can name at most 100 collections')
       .refine((ids) => ids.every((id) => collectionsById.has(id)), 'One of the collections no longer exists'),
-    allowedTags: z.array(tag).min(1, 'Name at least one customer tag that may buy').max(20),
+    anyGroup: z.boolean(),
+    allowedTags: z.array(tag).max(20),
+    maxPerOrder: positiveIntOrNull('The per-order limit'),
+    mode: z.enum(['BLOCK', 'HIDE'], 'Choose what shoppers outside the groups see'),
     message: z.string().max(200, 'Keep the message under 200 characters'),
     enabled: z.boolean(),
   });
-  const tags = text(form, 'allowedTags')
-    .split(',')
+  const tags = [
+    ...form.getAll('allowedTags').filter((value): value is string => typeof value === 'string'),
+    ...text(form, 'allowedTagsText').split(','),
+  ]
     .map((value) => value.trim())
     .filter(Boolean);
+  const anyGroup = tags.includes('*') || form.get('anyGroup') === 'on';
   const parsed = schema.safeParse({
-    name: text(form, 'name'),
     collectionIds: [
-      ...new Set(form.getAll('collectionIds').filter((value): value is string => typeof value === 'string')),
+      ...new Set(
+        form.getAll('collectionIds').filter((value): value is string => typeof value === 'string' && value !== ''),
+      ),
     ],
-    allowedTags: [...new Set(tags)],
+    anyGroup,
+    allowedTags: [...new Set(tags.filter((value) => value !== '*'))],
+    maxPerOrder: form.get('verb') === 'some' || text(form, 'maxPerOrder') ? text(form, 'maxPerOrder') : '',
+    mode: text(form, 'mode') || 'BLOCK',
     message: text(form, 'message'),
-    enabled: form.get('enabled') === 'on',
+    enabled: form.get('enabled') === null ? true : form.get('enabled') === 'on',
   });
   if (!parsed.success) return { ok: false, errors: fieldErrors(parsed.error) } as const;
+  const data = parsed.data;
+  if (!data.anyGroup && data.allowedTags.length === 0) {
+    return { ok: false, errors: { allowedTags: 'Pick at least one group' } } as const;
+  }
+  if (form.get('verb') === 'some' && data.maxPerOrder === null) {
+    return { ok: false, errors: { maxPerOrder: 'Say how many per order' } } as const;
+  }
+  const collections = data.collectionIds.map((id) => ({ id, title: collectionsById.get(id) ?? id }));
   return {
     ok: true,
     data: {
-      ...parsed.data,
-      allowedTags: [...new Set(parsed.data.allowedTags)],
-      collections: parsed.data.collectionIds.map((id) => ({ id, title: collectionsById.get(id) ?? id })),
-      message: parsed.data.message || null,
+      ...data,
+      allowedTags: data.anyGroup ? [] : [...new Set(data.allowedTags)],
+      collections,
+      name: collections
+        .map((collection) => collection.title)
+        .join(', ')
+        .slice(0, 80),
+      message: data.message || null,
     },
   } as const;
 }
@@ -163,3 +194,38 @@ export function parseEntryForm(form: FormData, currency: string) {
     },
   } as const;
 }
+
+export function parseSettingsForm(form: FormData) {
+  const schema = z.object({
+    enforcementMode: z.enum(['BLOCK', 'WARN', 'OFF'], 'Choose what checkout does'),
+    quarterStartMonth: z.coerce.number().int().min(1).max(12),
+    countRefunds: z.boolean(),
+    lowBalanceEmail: z.boolean(),
+    newPeriodEmail: z.boolean(),
+    accountBlockEnabled: z.boolean(),
+  });
+  const on = (name: string) => form.get(name) === 'on' || form.get(name) === 'true';
+  const parsed = schema.safeParse({
+    enforcementMode: text(form, 'enforcementMode'),
+    quarterStartMonth: text(form, 'quarterStartMonth') || '1',
+    countRefunds: on('countRefunds'),
+    lowBalanceEmail: on('lowBalanceEmail'),
+    newPeriodEmail: on('newPeriodEmail'),
+    accountBlockEnabled: on('accountBlockEnabled'),
+  });
+  if (!parsed.success) return { ok: false, errors: fieldErrors(parsed.error) } as const;
+
+  const messages: Partial<Record<MessageKey, string>> = {};
+  const errors: FieldErrors = {};
+  for (const key of MESSAGE_KEYS) {
+    const value = form.get(`message.${key}`);
+    if (typeof value !== 'string') continue;
+    const problem = checkMessage(value);
+    if (problem) errors[`message.${key}`] = problem;
+    else messages[key] = value.trim();
+  }
+  if (Object.keys(errors).length) return { ok: false, errors } as const;
+  return { ok: true, data: { ...parsed.data, messages } } as const;
+}
+
+export type SettingsInput = Extract<ReturnType<typeof parseSettingsForm>, { ok: true }>['data'];

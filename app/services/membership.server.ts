@@ -58,7 +58,10 @@ export async function reassignEmployees(
     // Without a group tag the last group stays on record (for the history), without access.
     const groupId = group?.id ?? employee.groupId;
     if (groupId === employee.groupId && status === employee.status) continue;
-    await tx.employee.update({ where: { id: employee.id }, data: { groupId, status } });
+    await tx.employee.update({
+      where: { id: employee.id },
+      data: { groupId, status, ...(groupId !== employee.groupId ? { joinedGroupAt: new Date() } : {}) },
+    });
     const who = employee.email ?? 'An employee';
     await audit(tx, shopDomain, {
       actor,
@@ -127,6 +130,7 @@ export async function adoptTaggedCustomers(
           lastName: customer.lastName,
           tags,
           groupId: group.id,
+          joinedGroupAt: new Date(),
           status: 'INACTIVE',
         },
       });

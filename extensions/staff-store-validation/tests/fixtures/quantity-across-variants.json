@@ -132,7 +132,7 @@
           "validationAdd": {
             "errors": [
               {
-                "message": "You can buy at most 3 of Staff Fleece per order (you have 4).",
+                "message": "Staff Fleece: you can buy up to 3 with your Staff account.",
                 "target": "$.cart"
               }
             ]

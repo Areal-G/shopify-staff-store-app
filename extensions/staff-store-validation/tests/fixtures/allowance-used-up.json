@@ -121,7 +121,7 @@
           "validationAdd": {
             "errors": [
               {
-                "message": "You have used your quarterly allowance. It renews at the start of the next quarter.",
+                "message": "You have used your Staff allowance. It starts again at the next reset.",
                 "target": "$.cart"
               }
             ]

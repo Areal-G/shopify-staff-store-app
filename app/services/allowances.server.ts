@@ -4,25 +4,32 @@ import { Prisma, type Employee, type Group, type LedgerKind, type Shop } from '@
 import prisma from '../db.server';
 import { ALLOWANCE_KEY, METAFIELD_NAMESPACE, type AllowanceSnapshot } from '../../shared/function-config';
 import { formatMinorPlain } from '../../shared/money';
-import { periodLabel } from '../../shared/periods';
 import { checkManualAmount, storeCreditToIssue, summarizeAllowance, type AllowanceSummary } from '../lib/allowance';
 import { periodWindowAt, type PeriodWindow } from '../lib/time-zones';
 import { AdminApiError, type AdminClient } from './admin-client.server';
 import { creditStoreCredit, debitStoreCredit, setJsonMetafields } from './admin-operations.server';
 import { audit } from './audit.server';
+import { personName } from '../lib/format';
 
 export function currentWindow(
-  shop: Pick<Shop, 'timezone'>,
+  shop: Pick<Shop, 'timezone' | 'quarterStartMonth'>,
   group: Pick<Group, 'period'>,
   now = new Date(),
 ): PeriodWindow {
-  return periodWindowAt(now, shop.timezone, group.period);
+  return periodWindowAt(now, shop.timezone, group.period, shop.quarterStartMonth);
+}
+
+/** When store credit for a period expires: at the reset, or never for an allowance that never resets. */
+export function creditExpiry(window: PeriodWindow): Date | null {
+  return window.period === 'NEVER' ? null : window.end;
 }
 
 export interface EmployeeBalance {
   periodKey: string;
   window: PeriodWindow;
   summary: AllowanceSummary;
+  /** Orders placed in the period and not cancelled (for the orders-per-period limit). */
+  orders: number;
 }
 
 /** Current-period balances for many employees with one query. */
@@ -45,23 +52,26 @@ export async function balancesFor(
       periodKey: { in: [...new Set([...windows.values()].map((window) => window.key))] },
     },
     _sum: { amountCents: true },
+    _count: { _all: true },
   });
 
   const balances = new Map<string, EmployeeBalance>();
   for (const employee of employees) {
     const window = windows.get(employee.id);
     if (!window || !employee.group) continue;
-    const entries = rows
-      .filter((row) => row.employeeId === employee.id && row.periodKey === window.key)
-      .map((row) => ({
-        kind: row.kind,
-        amountCents: row._sum.amountCents ?? 0,
-        storeCreditStatus: row.storeCreditStatus,
-      }));
+    const mine = rows.filter((row) => row.employeeId === employee.id && row.periodKey === window.key);
+    const entries = mine.map((row) => ({
+      kind: row.kind,
+      amountCents: row._sum.amountCents ?? 0,
+      storeCreditStatus: row.storeCreditStatus,
+    }));
+    const count = (kind: LedgerKind) =>
+      mine.filter((row) => row.kind === kind).reduce((sum, row) => sum + row._count._all, 0);
     balances.set(employee.id, {
       periodKey: window.key,
       window,
-      summary: summarizeAllowance(employee.group.allowanceCents, entries),
+      summary: summarizeAllowance(employee.group.allowanceCents, entries, { countRefunds: shop.countRefunds }),
+      orders: Math.max(0, count('SPEND') - count('REFUND')),
     });
   }
   return balances;
@@ -77,7 +87,7 @@ async function snapshotsFor(shop: Shop, where: Prisma.EmployeeWhereInput, now: D
       shopDomain: shop.domain,
       status: 'ACTIVE',
       customerId: { not: null },
-      group: { allowanceCents: { not: null } },
+      OR: [{ group: { allowanceCents: { not: null } } }, { group: { maxOrdersPerPeriod: { not: null } } }],
       ...where,
     },
     include: { group: true },
@@ -86,7 +96,7 @@ async function snapshotsFor(shop: Shop, where: Prisma.EmployeeWhereInput, now: D
   const snapshots = new Map<string, AllowanceSnapshot>();
   for (const employee of employees) {
     const balance = balances.get(employee.id);
-    if (!balance || !employee.group || !employee.customerId || balance.summary.remainingCents === null) continue;
+    if (!balance || !employee.group || !employee.customerId) continue;
     snapshots.set(employee.customerId, {
       v: 1,
       groupTag: employee.group.customerTag,
@@ -94,6 +104,7 @@ async function snapshotsFor(shop: Shop, where: Prisma.EmployeeWhereInput, now: D
       periodKey: balance.periodKey,
       remainingCents: balance.summary.remainingCents,
       currency: shop.currency,
+      orders: balance.orders,
     });
   }
   return snapshots;
@@ -244,13 +255,17 @@ export async function addManualEntry(
           storeCreditStatus: useStoreCredit ? 'PENDING' : null,
         },
       });
-      const verb = input.kind === 'TOP_UP' ? 'Topped up' : 'Adjusted';
+      const amount = formatMinorPlain(Math.abs(check.cents), shop.currency);
+      const reason = entry.note ? `: "${entry.note}"` : '';
       await audit(tx, shop.domain, {
         actor,
         action: input.kind === 'TOP_UP' ? 'employee.topped_up' : 'employee.adjusted',
         subjectType: 'employee',
         subjectId: employee.id,
-        summary: `${verb} ${employee.email ?? 'employee'} by ${formatMinorPlain(check.cents, shop.currency)} for ${periodLabel(window.key, group.period)}`,
+        summary:
+          check.cents >= 0
+            ? `Topped up ${personName(employee)} by ${amount}${reason}`
+            : `Took back ${amount} from ${personName(employee)}${reason}`,
         detail: { amountCents: check.cents, periodKey: window.key, note: entry.note, storeCredit: useStoreCredit },
       });
       return entry.id;
@@ -265,13 +280,102 @@ export async function addManualEntry(
     const customerId = employee.customerId;
     const outcome = await runStoreCredit(entryId, () =>
       check.cents > 0
-        ? creditStoreCredit(admin, customerId, check.cents, shop.currency, window.end)
+        ? creditStoreCredit(admin, customerId, check.cents, shop.currency, creditExpiry(window))
         : debitStoreCredit(admin, customerId, -check.cents, shop.currency),
     );
     storeCredit = { ok: true, duplicate: false, storeCredit: outcome.status, message: outcome.message };
   }
   await pushSnapshotsQuietly(shop, admin, { id: employee.id });
   return storeCredit;
+}
+
+/** Whether a top-up or adjustment can still be undone: in the current period, not undone, not failed. */
+export function canUndo(
+  entry: { kind: LedgerKind; reversesId: string | null; storeCreditStatus: string | null; periodKey: string },
+  undoneIds: ReadonlySet<string>,
+  currentKey: string | null,
+  id: string,
+): boolean {
+  return (
+    (entry.kind === 'TOP_UP' || entry.kind === 'ADJUSTMENT') &&
+    entry.reversesId === null &&
+    entry.storeCreditStatus !== 'FAILED' &&
+    !undoneIds.has(id) &&
+    entry.periodKey === currentKey
+  );
+}
+
+/**
+ * Undoes a top-up or adjustment with an opposite adjustment in the same period (the ledger stays
+ * append-only). In a store credit group the credit moves back too. Safe to repeat: one undo per entry.
+ */
+export async function undoManualEntry(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  entryId: string,
+  now = new Date(),
+): Promise<ManualEntryResult> {
+  const entry = await prisma.ledgerEntry.findFirst({
+    where: { id: entryId, shopDomain: shop.domain },
+    include: { employee: { include: { group: true } } },
+  });
+  if (!entry || (entry.kind !== 'TOP_UP' && entry.kind !== 'ADJUSTMENT') || entry.reversesId !== null) {
+    return { ok: false, message: 'Only top-ups and adjustments can be undone' };
+  }
+  if (entry.storeCreditStatus === 'FAILED') return { ok: false, message: 'This one never happened in Shopify' };
+  const group = entry.employee.group;
+  if (!group || currentWindow(shop, group, now).key !== entry.periodKey) {
+    return { ok: false, message: 'The period it was in has ended, so it stays' };
+  }
+  const useStoreCredit = entry.storeCreditStatus !== null && entry.employee.customerId !== null;
+  const amount = -entry.amountCents;
+  let undoId: string;
+  try {
+    undoId = await prisma.$transaction(async (tx) => {
+      const undo = await tx.ledgerEntry.create({
+        data: {
+          shopDomain: shop.domain,
+          employeeId: entry.employeeId,
+          periodKey: entry.periodKey,
+          kind: 'ADJUSTMENT',
+          amountCents: amount,
+          currency: entry.currency,
+          note: `Undo: ${entry.note ?? (entry.kind === 'TOP_UP' ? 'top-up' : 'adjustment')}`.slice(0, 300),
+          actor,
+          reversesId: entry.id,
+          idempotencyKey: `undo:${entry.id}`,
+          storeCreditStatus: useStoreCredit ? 'PENDING' : null,
+        },
+      });
+      const what = entry.kind === 'TOP_UP' ? 'top-up' : 'adjustment';
+      await audit(tx, shop.domain, {
+        actor,
+        action: 'employee.entry_undone',
+        subjectType: 'employee',
+        subjectId: entry.employeeId,
+        summary: `Undid the ${formatMinorPlain(Math.abs(entry.amountCents), shop.currency)} ${what} for ${personName(entry.employee)}`,
+        detail: { entryId: entry.id, amountCents: amount },
+      });
+      return undo.id;
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) return { ok: true, duplicate: true };
+    throw error;
+  }
+  let result: ManualEntryResult = { ok: true, duplicate: false };
+  const customerId = entry.employee.customerId;
+  if (useStoreCredit && customerId) {
+    const window = currentWindow(shop, group, now);
+    const outcome = await runStoreCredit(undoId, () =>
+      amount > 0
+        ? creditStoreCredit(admin, customerId, amount, shop.currency, creditExpiry(window))
+        : debitStoreCredit(admin, customerId, -amount, shop.currency),
+    );
+    result = { ok: true, duplicate: false, storeCredit: outcome.status, message: outcome.message };
+  }
+  await pushSnapshotsQuietly(shop, admin, { id: entry.employeeId });
+  return result;
 }
 
 export interface IssueResult {
@@ -304,6 +408,7 @@ export async function issueGroupStoreCredit(
   });
   const balances = await balancesFor(shop, employees, now);
   const result: IssueResult = { issued: 0, skipped: 0, failed: [], totalCents: 0 };
+  const issuedTo: { name: string; cents: number }[] = [];
 
   for (const employee of employees) {
     const balance = balances.get(employee.id);
@@ -347,11 +452,12 @@ export async function issueGroupStoreCredit(
       throw error;
     }
     const outcome = await runStoreCredit(entryId, () =>
-      creditStoreCredit(admin, customerId, amount, shop.currency, balance.window.end),
+      creditStoreCredit(admin, customerId, amount, shop.currency, creditExpiry(balance.window)),
     );
     if (outcome.status === 'ISSUED') {
       result.issued++;
       result.totalCents += amount;
+      issuedTo.push({ name: personName(employee), cents: amount });
     } else {
       result.failed.push({
         employeeId: employee.id,
@@ -368,8 +474,7 @@ export async function issueGroupStoreCredit(
     subjectType: 'group',
     subjectId: group.id,
     summary:
-      `Issued ${formatMinorPlain(result.totalCents, shop.currency)} of store credit to ${result.issued} ` +
-      `${group.name} employee${result.issued === 1 ? '' : 's'}` +
+      issuedSummary(issuedTo, group.name, shop.currency) +
       (result.failed.length
         ? `; ${String(result.failed.length)} ${result.failed.length === 1 ? 'needs' : 'need'} attention`
         : ''),
@@ -381,6 +486,23 @@ export async function issueGroupStoreCredit(
     },
   });
   return result;
+}
+
+/** "Issued $1,000.00 store credit each to Ben Okafor and Ama Mensah". */
+function issuedSummary(issued: { name: string; cents: number }[], groupName: string, currency: string): string {
+  if (issued.length === 0) return `Issued no store credit to ${groupName}`;
+  const names =
+    issued.length <= 3
+      ? issued
+          .map((item) => item.name)
+          .join(', ')
+          .replace(/, ([^,]*)$/, ' and $1')
+      : `${String(issued.length)} ${groupName} people`;
+  const same = issued.every((item) => item.cents === issued[0]?.cents);
+  if (same && issued.length > 1)
+    return `Issued ${formatMinorPlain(issued[0]?.cents ?? 0, currency)} store credit each to ${names}`;
+  const total = issued.reduce((sum, item) => sum + item.cents, 0);
+  return `Issued ${formatMinorPlain(total, currency)} store credit to ${names}`;
 }
 
 /** After checking Shopify by hand, a person settles an entry whose store credit outcome was unknown. */

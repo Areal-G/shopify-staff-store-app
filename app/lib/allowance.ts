@@ -33,7 +33,16 @@ function assertAmount(value: number, label: string): void {
   if (!Number.isSafeInteger(value)) throw new RangeError(`${label} must be a whole number of minor units`);
 }
 
-export function summarizeAllowance(allowanceCents: number | null, entries: readonly LedgerAmount[]): AllowanceSummary {
+export interface SummaryOptions {
+  /** False when the store chose not to give cancelled orders back to the allowance. */
+  countRefunds?: boolean;
+}
+
+export function summarizeAllowance(
+  allowanceCents: number | null,
+  entries: readonly LedgerAmount[],
+  options: SummaryOptions = {},
+): AllowanceSummary {
   if (allowanceCents !== null) assertAmount(allowanceCents, 'allowance');
   let topUpsCents = 0;
   let spentCents = 0;
@@ -52,7 +61,7 @@ export function summarizeAllowance(allowanceCents: number | null, entries: reado
         spentCents -= entry.amountCents;
         break;
       case 'REFUND':
-        refundsCents += entry.amountCents;
+        if (options.countRefunds !== false) refundsCents += entry.amountCents;
         break;
       case 'ADJUSTMENT':
         adjustmentsCents += entry.amountCents;
@@ -96,4 +105,35 @@ export function checkManualAmount(cents: number | null, kind: 'TOP_UP' | 'ADJUST
   if (cents === 0) return { ok: false, message: 'An adjustment cannot be zero' };
   if (Math.abs(cents) > MAX_MINOR) return { ok: false, message: 'That amount is larger than the app allows' };
   return { ok: true, cents };
+}
+
+/** Under this share of the allowance left, the balance is low (the list's Low tab, the low-balance email). */
+export const LOW_SHARE = 0.1;
+
+export type BalanceTone = 'ok' | 'low' | 'over' | 'none';
+
+/**
+ * How a balance bar looks: teal while under 75% is used, amber ("Low") from 75%, red ("Over") past the
+ * total. Only possible in Warn only mode, or when the allowance was lowered mid-period.
+ */
+export function balanceTone(leftCents: number | null, totalCents: number | null): BalanceTone {
+  if (leftCents === null || totalCents === null || totalCents <= 0) return 'none';
+  if (leftCents < 0) return 'over';
+  return leftCents <= totalCents * 0.25 ? 'low' : 'ok';
+}
+
+/** Allowance plus top-ups and adjustments: the "of $650" of "$177 left of $650". */
+export function balanceTotal(summary: AllowanceSummary): number | null {
+  if (summary.allowanceCents === null) return null;
+  return summary.allowanceCents + summary.topUpsCents + summary.adjustmentsCents;
+}
+
+/** What orders used, net of cancelled orders. */
+export function netSpent(summary: AllowanceSummary): number {
+  return summary.spentCents - summary.refundsCents;
+}
+
+export function isLowBalance(summary: AllowanceSummary): boolean {
+  const total = balanceTotal(summary);
+  return summary.remainingCents !== null && total !== null && total > 0 && summary.remainingCents < total * LOW_SHARE;
 }

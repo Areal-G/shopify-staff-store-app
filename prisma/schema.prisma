@@ -33,6 +33,8 @@ model Session {
 // One row per installed store. Everything else hangs off the shop domain.
 model Shop {
   domain            String    @id
+  /// The store's name as Shopify shows it, for emails and the storefront blocks.
+  name              String    @default("")
   // ISO 4217 code of the shop's currency; money in this app is in its minor units.
   currency          String    @default("USD")
   // IANA time zone of the shop. Allowance periods start at local midnight.
@@ -45,6 +47,22 @@ model Shop {
   configSyncedAt    DateTime?
   /// Set when an allowance balance could not be written to Shopify; cleared by a full sync.
   snapshotsFailedAt DateTime?
+  /// What checkout does when a cart breaks a rule. OFF also turns the validation off in Shopify.
+  enforcementMode   EnforcementMode @default(OFF)
+  /// The shopper-facing checkout messages the owner changed ({ orderCap: "..." }); missing keys use defaults.
+  checkoutMessages  Json?
+  /// First month (1-12) of the first quarter, for stores whose financial year does not start in January.
+  quarterStartMonth Int             @default(1)
+  /// A cancelled order gives its money back to the allowance.
+  countRefunds      Boolean         @default(true)
+  lowBalanceEmail   Boolean         @default(true)
+  newPeriodEmail    Boolean         @default(false)
+  /// Show "My staff allowance" on the customer account page (the theme block also has to be added).
+  accountBlockEnabled Boolean       @default(true)
+  /// The first-run setup guide was skipped or finished.
+  setupDismissedAt  DateTime?
+  /// Someone ran the checkout preview (a step of the setup guide).
+  previewTriedAt    DateTime?
   installedAt       DateTime  @default(now())
   uninstalledAt     DateTime?
   createdAt         DateTime  @default(now())
@@ -56,12 +74,25 @@ model Shop {
   ledger       LedgerEntry[]
   auditEvents  AuditEvent[]
   dataRequests DataRequest[]
+  importBatches ImportBatch[]
+  emails       EmailMessage[]
+}
+
+enum EnforcementMode {
+  /// A cart that breaks a rule cannot be paid.
+  BLOCK
+  /// Shoppers are told, the order goes through and is logged.
+  WARN
+  /// Rules are saved but not checked; orders still count against allowances.
+  OFF
 }
 
 enum AllowancePeriod {
   MONTH
   QUARTER
   YEAR
+  /// The allowance never resets.
+  NEVER
 }
 
 // A customer group, identified in Shopify by a customer tag ("staff", "b2b-gold").
@@ -79,6 +110,10 @@ model Group {
   issueStoreCredit      Boolean         @default(false)
   maxQuantityPerProduct Int?
   maxOrderValueCents    Int?
+  /// Orders a customer can place per period (counted since the last reset).
+  maxOrdersPerPeriod    Int?
+  /// A paused group is left out of checkout: its limits and allowance are not checked.
+  enabled               Boolean         @default(true)
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
 
@@ -89,19 +124,33 @@ model Group {
   @@unique([shopDomain, name])
 }
 
+enum AccessMode {
+  /// Checkout stops the cart.
+  BLOCK
+  /// The theme block hides Add to cart for everyone else; checkout still blocks as a backstop.
+  HIDE
+}
+
 // Products in these collections can only be bought by customers carrying one of the allowed tags.
 model AccessRule {
-  id          String   @id @default(cuid())
+  id          String     @id @default(cuid())
   shopDomain  String
   name        String
   // [{ "id": "gid://shopify/Collection/1", "title": "Staff uniforms" }]
   collections Json
   allowedTags String[]
+  /// Anyone in any group may buy (allowedTags is then ignored and filled with every group's tag).
+  anyGroup    Boolean    @default(false)
+  /// Most items from these collections in one order. Null for no limit.
+  maxPerOrder Int?
+  mode        AccessMode @default(BLOCK)
   // Shown at checkout instead of the default message.
   message     String?
-  enabled     Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  enabled     Boolean    @default(true)
+  pausedAt    DateTime?
+  pausedBy    String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
 
   shop Shop @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
 
@@ -130,6 +179,8 @@ model Employee {
   redactedAt        DateTime?
   // updated_at of the last customers/update applied; older deliveries arriving late are skipped.
   customerUpdatedAt DateTime?
+  /// When the employee joined their current group.
+  joinedGroupAt     DateTime?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
 
@@ -175,6 +226,10 @@ model LedgerEntry {
   currency             String
   orderId              String?
   orderName            String?
+  /// Items in the order, for the history ("2 items").
+  itemCount            Int?
+  /// Set on the entry that undoes another (a top-up or adjustment); one undo per entry.
+  reversesId           String?            @unique
   // Set when the entry also moves Shopify store credit (CREDIT_ISSUED, or a top-up in a store credit group).
   storeCreditStatus    StoreCreditStatus?
   storeCreditAccountId String?
@@ -232,4 +287,59 @@ model DataRequest {
   shop Shop @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
 
   @@unique([shopDomain, requestId])
+}
+
+// One CSV import. What it changed is kept for 24 hours so the whole import can be undone.
+model ImportBatch {
+  id             String    @id @default(cuid())
+  shopDomain     String
+  fileName       String
+  actor          String
+  // { created, updated, unchanged, failed }
+  summary        Json
+  // [{ employeeId, created, before, customerId, tagsAdded, tagsRemoved }]
+  changes        Json
+  emailNewPeople Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  undoneAt       DateTime?
+  undoneBy       String?
+
+  shop Shop @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
+
+  @@index([shopDomain, createdAt])
+}
+
+enum EmailKind {
+  LOW_BALANCE
+  NEW_PERIOD
+  WELCOME
+}
+
+enum EmailStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+// Emails to staff go into this outbox first. A sender (app/services/email.server.ts) delivers them; without
+// an email provider configured they stay QUEUED and the audit log says so.
+model EmailMessage {
+  id         String      @id @default(cuid())
+  shopDomain String
+  employeeId String?
+  to         String
+  kind       EmailKind
+  subject    String
+  body       String
+  status     EmailStatus @default(QUEUED)
+  error      String?
+  // One email per reason: "low:<employee>:<period>", "period:<employee>:<period>", "welcome:<employee>".
+  dedupeKey  String
+  createdAt  DateTime    @default(now())
+  sentAt     DateTime?
+
+  shop Shop @relation(fields: [shopDomain], references: [domain], onDelete: Cascade)
+
+  @@unique([shopDomain, dedupeKey])
+  @@index([shopDomain, createdAt])
 }

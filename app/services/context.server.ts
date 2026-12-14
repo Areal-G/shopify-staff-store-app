@@ -32,13 +32,17 @@ export function demoAdminClient(): AdminClient {
 /** Creates the shop row on first use, and again after a reinstall, with currency and time zone from Shopify. */
 export async function ensureShop(domain: string, admin: AdminClient): Promise<Shop> {
   const existing = await prisma.shop.findUnique({ where: { domain } });
-  if (existing && !existing.uninstalledAt) return existing;
+  if (existing && !existing.uninstalledAt && existing.name) return existing;
   const info = await fetchShopInfo(admin);
   const timezone = isValidTimeZone(info.ianaTimezone) ? info.ianaTimezone : 'UTC';
+  if (existing && !existing.uninstalledAt) {
+    // Stores installed before the name was kept get it on their next visit.
+    return prisma.shop.update({ where: { domain }, data: { name: info.name } });
+  }
   return prisma.shop.upsert({
     where: { domain },
-    create: { domain, currency: info.currencyCode, timezone },
-    update: { currency: info.currencyCode, timezone, uninstalledAt: null, installedAt: new Date() },
+    create: { domain, name: info.name, currency: info.currencyCode, timezone },
+    update: { name: info.name, currency: info.currencyCode, timezone, uninstalledAt: null, installedAt: new Date() },
   });
 }
 

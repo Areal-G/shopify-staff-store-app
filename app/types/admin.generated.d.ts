@@ -116,12 +116,48 @@ export type StoreCreditDebitMutation = { storeCreditAccountDebit?: AdminTypes.Ma
         & { balance: Pick<AdminTypes.MoneyV2, 'amount' | 'currencyCode'> }
       ) }>, userErrors: Array<Pick<AdminTypes.StoreCreditAccountDebitUserError, 'field' | 'message' | 'code'>> }> };
 
+export type ProductsSearchQueryVariables = AdminTypes.Exact<{
+  query?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+}>;
+
+
+export type ProductsSearchQuery = { products: { nodes: Array<(
+      Pick<AdminTypes.Product, 'id' | 'title'>
+      & { priceRangeV2: { minVariantPrice: Pick<AdminTypes.MoneyV2, 'amount' | 'currencyCode'> }, collections: { nodes: Array<Pick<AdminTypes.Collection, 'id' | 'title'>> } }
+    )> } };
+
+export type ProductCollectionsQueryVariables = AdminTypes.Exact<{
+  ids: Array<AdminTypes.Scalars['ID']['input']> | AdminTypes.Scalars['ID']['input'];
+}>;
+
+
+export type ProductCollectionsQuery = { nodes: Array<AdminTypes.Maybe<(
+    Pick<AdminTypes.Product, 'id' | 'title'>
+    & { collections: { nodes: Array<Pick<AdminTypes.Collection, 'id'>> } }
+  )>> };
+
+export type MainThemeFilesQueryVariables = AdminTypes.Exact<{
+  filenames: Array<AdminTypes.Scalars['String']['input']> | AdminTypes.Scalars['String']['input'];
+}>;
+
+
+export type MainThemeFilesQuery = { themes?: AdminTypes.Maybe<{ nodes: Array<(
+      Pick<AdminTypes.OnlineStoreTheme, 'id' | 'name'>
+      & { files?: AdminTypes.Maybe<{ nodes: Array<(
+          Pick<AdminTypes.OnlineStoreThemeFile, 'filename'>
+          & { body: Pick<AdminTypes.OnlineStoreThemeFileBodyText, 'content'> }
+        )> }> }
+    )> }> };
+
 interface GeneratedQueryTypes {
   "#graphql\n  query ShopInfo {\n    shop {\n      name\n      myshopifyDomain\n      currencyCode\n      ianaTimezone\n    }\n  }\n": {return: ShopInfoQuery, variables: ShopInfoQueryVariables},
   "#graphql\n  query CollectionsList($query: String) {\n    collections(first: 100, query: $query, sortKey: TITLE) {\n      nodes {\n        id\n        title\n        productsCount {\n          count\n        }\n      }\n    }\n  }\n": {return: CollectionsListQuery, variables: CollectionsListQueryVariables},
   "#graphql\n  query CustomerByEmail($query: String!) {\n    customers(first: 1, query: $query) {\n      nodes {\n        id\n        firstName\n        lastName\n        tags\n        verifiedEmail\n        defaultEmailAddress {\n          emailAddress\n        }\n      }\n    }\n  }\n": {return: CustomerByEmailQuery, variables: CustomerByEmailQueryVariables},
   "#graphql\n  query CustomerById($id: ID!) {\n    customer(id: $id) {\n      id\n      firstName\n      lastName\n      tags\n      verifiedEmail\n      defaultEmailAddress {\n        emailAddress\n      }\n    }\n  }\n": {return: CustomerByIdQuery, variables: CustomerByIdQueryVariables},
   "#graphql\n  query CustomersByTag($query: String!, $after: String) {\n    customers(first: 250, query: $query, after: $after) {\n      nodes {\n        id\n        firstName\n        lastName\n        tags\n        verifiedEmail\n        defaultEmailAddress {\n          emailAddress\n        }\n      }\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n    }\n  }\n": {return: CustomersByTagQuery, variables: CustomersByTagQueryVariables},
+  "#graphql\n  query ProductsSearch($query: String) {\n    products(first: 20, query: $query, sortKey: TITLE) {\n      nodes {\n        id\n        title\n        priceRangeV2 {\n          minVariantPrice {\n            amount\n            currencyCode\n          }\n        }\n        collections(first: 20) {\n          nodes {\n            id\n            title\n          }\n        }\n      }\n    }\n  }\n": {return: ProductsSearchQuery, variables: ProductsSearchQueryVariables},
+  "#graphql\n  query ProductCollections($ids: [ID!]!) {\n    nodes(ids: $ids) {\n      ... on Product {\n        id\n        title\n        collections(first: 50) {\n          nodes {\n            id\n          }\n        }\n      }\n    }\n  }\n": {return: ProductCollectionsQuery, variables: ProductCollectionsQueryVariables},
+  "#graphql\n  query MainThemeFiles($filenames: [String!]!) {\n    themes(first: 1, roles: [MAIN]) {\n      nodes {\n        id\n        name\n        files(filenames: $filenames, first: 10) {\n          nodes {\n            filename\n            body {\n              ... on OnlineStoreThemeFileBodyText {\n                content\n              }\n            }\n          }\n        }\n      }\n    }\n  }\n": {return: MainThemeFilesQuery, variables: MainThemeFilesQueryVariables},
 }
 
 interface GeneratedMutationTypes {

@@ -18,6 +18,9 @@ const COSTS: Record<string, number> = {
   CollectionsList: 12,
   CustomerByEmail: 3,
   CustomerById: 2,
+  ProductsSearch: 22,
+  ProductCollections: 12,
+  MainThemeFiles: 3,
 };
 const MUTATION_COST = 10;
 
@@ -107,6 +110,64 @@ const HANDLERS: Record<string, Handler> = {
             title: collection.title,
             productsCount: { count: collection.productsCount },
           })),
+      },
+    };
+  },
+
+  ProductsSearch: (state, { query }) => {
+    const needle = /title:\*(.*)\*/.exec(str(query))?.[1]?.toLowerCase() ?? '';
+    const titles = new Map(state.collections.map((collection) => [collection.id, collection.title]));
+    return {
+      products: {
+        nodes: state.products
+          .filter((product) => product.title.toLowerCase().includes(needle))
+          .sort((a, b) => a.title.localeCompare(b.title))
+          .slice(0, 20)
+          .map((product) => ({
+            id: product.id,
+            title: product.title,
+            priceRangeV2: {
+              minVariantPrice: {
+                amount: minorToDecimal(product.priceCents, state.shop.currencyCode),
+                currencyCode: state.shop.currencyCode,
+              },
+            },
+            collections: {
+              nodes: product.collectionIds.map((id) => ({ id, title: titles.get(id) ?? '' })),
+            },
+          })),
+      },
+    };
+  },
+
+  ProductCollections: (state, { ids }) => ({
+    nodes: (Array.isArray(ids) ? ids.map(str) : []).map((id) => {
+      const product = state.products.find((candidate) => candidate.id === id);
+      return product
+        ? {
+            id: product.id,
+            title: product.title,
+            collections: { nodes: product.collectionIds.map((c) => ({ id: c })) },
+          }
+        : null;
+    }),
+  }),
+
+  MainThemeFiles: (state, { filenames }) => {
+    const wanted = new Set(Array.isArray(filenames) ? filenames.map(str) : []);
+    return {
+      themes: {
+        nodes: [
+          {
+            id: 'gid://shopify/OnlineStoreTheme/1',
+            name: 'Fernhill',
+            files: {
+              nodes: state.themeFiles
+                .filter((file) => wanted.has(file.filename))
+                .map((file) => ({ filename: file.filename, body: { content: file.content } })),
+            },
+          },
+        ],
       },
     };
   },

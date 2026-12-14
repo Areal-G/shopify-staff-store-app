@@ -1,13 +1,18 @@
 // Employees: the list with balances, one employee's ledger, the CSV import and removing access.
 
-import type { Prisma, Shop } from '@prisma/client';
+import type { Shop } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import prisma from '../db.server';
 import type { EmployeeRow } from '../lib/employee-csv';
 import { AdminApiError, type AdminClient } from './admin-client.server';
 import { addTags, createCustomer, fetchCustomer, findCustomerByEmail, removeTags } from './admin-operations.server';
 import { balanceFor, balancesFor, pushSnapshotsQuietly } from './allowances.server';
+import { queueEmail, welcomeEmail } from './email.server';
+import { formatMinorPlain } from '../../shared/money';
+import { PERIOD_UNIT } from '../../shared/periods';
+import { netSpent } from '../lib/allowance';
 import { audit } from './audit.server';
-import { plural } from '../lib/format';
+import { personName, plural } from '../lib/format';
 
 export const EMPLOYEE_PAGE_SIZE = 25;
 
@@ -76,6 +81,119 @@ export interface ImportOutcome {
   /** Rows saved without a Shopify customer (no account, and creating them was not asked for). */
   withoutCustomer: number;
   failed: { line: number; email: string; message: string }[];
+  /** The batch that can undo this import for 24 hours. */
+  batchId?: string;
+  emailsQueued?: number;
+}
+
+/** What one import changed for one employee, so the import can be undone. */
+export interface ImportChange {
+  employeeId: string;
+  created: boolean;
+  before: {
+    groupId: string | null;
+    status: 'ACTIVE' | 'INACTIVE' | 'REDACTED';
+    firstName: string | null;
+    lastName: string | null;
+    customerId: string | null;
+    tags: string[];
+    joinedGroupAt: string | null;
+  } | null;
+  customerId: string | null;
+  tagsAdded: string[];
+  tagsRemoved: string[];
+  customerCreated: boolean;
+}
+
+/** An import can be undone for this long. */
+export const IMPORT_UNDO_MS = 24 * 60 * 60 * 1000;
+
+export type ImportPlanKind = 'NEW' | 'UPDATE' | 'UNCHANGED';
+
+export interface ImportPlanRow {
+  line: number;
+  kind: ImportPlanKind;
+  /** The group they are in now, when it changes ("Staff" of "Staff -> Managers"). */
+  fromGroup: string | null;
+  note: string;
+}
+
+/**
+ * What importing the rows would do, row by row, without changing anything: new people, group or name
+ * changes, and rows that change nothing. New people are looked up in Shopify (by email) for the note.
+ */
+export async function planImport(
+  shop: Shop,
+  admin: AdminClient,
+  rows: readonly EmployeeRow[],
+  options: { createMissingCustomers: boolean; lookupLimit?: number },
+): Promise<ImportPlanRow[]> {
+  const existing = await prisma.employee.findMany({
+    where: { shopDomain: shop.domain, email: { in: rows.map((row) => row.email) } },
+    include: { group: true },
+  });
+  const byEmail = new Map(existing.map((employee) => [employee.email ?? '', employee]));
+  const groups = new Map(
+    (await prisma.group.findMany({ where: { shopDomain: shop.domain } })).map((group) => [group.id, group]),
+  );
+  const balances = await balancesFor(shop, existing);
+  let lookups = 0;
+  const plan: ImportPlanRow[] = [];
+  for (const row of rows) {
+    const group = groups.get(row.groupId);
+    const employee = byEmail.get(row.email);
+    const allowance =
+      group && group.allowanceCents !== null
+        ? `, ${formatMinorPlain(group.allowanceCents, shop.currency)} ${PERIOD_UNIT[group.period].replace('a ', 'this ')}`
+        : '';
+    if (!employee) {
+      let note = `New person, tag ${group?.customerTag ?? ''}${allowance}`;
+      if (lookups < (options.lookupLimit ?? 60)) {
+        lookups++;
+        try {
+          const customer = row.customerId
+            ? await fetchCustomer(admin, row.customerId)
+            : await findCustomerByEmail(admin, row.email);
+          note = customer
+            ? `Existing customer, adds tag ${group?.customerTag ?? ''}`
+            : options.createMissingCustomers
+              ? `New customer, tag ${group?.customerTag ?? ''}${allowance}`
+              : 'No store account yet: checkout sees them once they sign up';
+        } catch {
+          // The note is a hint; the import itself looks the customer up again.
+        }
+      }
+      plan.push({ line: row.line, kind: 'NEW', fromGroup: null, note });
+      continue;
+    }
+    const moved = employee.groupId !== row.groupId || employee.status !== 'ACTIVE';
+    const renamed =
+      (row.firstName !== null && row.firstName !== employee.firstName) ||
+      (row.lastName !== null && row.lastName !== employee.lastName);
+    if (moved) {
+      const spent = balances.get(employee.id);
+      const carried = spent ? netSpent(spent.summary) : 0;
+      plan.push({
+        line: row.line,
+        kind: 'UPDATE',
+        fromGroup: employee.status === 'ACTIVE' ? (employee.group?.name ?? null) : null,
+        note:
+          employee.status === 'ACTIVE'
+            ? `Moves group.${carried > 0 ? ` Spent ${formatMinorPlain(carried, shop.currency)} carries over.` : ''}`
+            : `Gets access back in ${group?.name ?? 'the group'}`,
+      });
+    } else if (renamed) {
+      plan.push({ line: row.line, kind: 'UPDATE', fromGroup: null, note: 'Name changes' });
+    } else {
+      plan.push({
+        line: row.line,
+        kind: 'UNCHANGED',
+        fromGroup: null,
+        note: `Already in ${group?.name ?? 'the group'}`,
+      });
+    }
+  }
+  return plan;
 }
 
 /**
@@ -88,8 +206,9 @@ export async function importEmployees(
   admin: AdminClient,
   actor: string,
   rows: readonly EmployeeRow[],
-  options: { createMissingCustomers: boolean },
+  options: { createMissingCustomers: boolean; fileName?: string; emailNewPeople?: boolean },
 ): Promise<ImportOutcome> {
+  const changes: ImportChange[] = [];
   const outcome: ImportOutcome = {
     created: 0,
     updated: 0,
@@ -103,6 +222,7 @@ export async function importEmployees(
     (await prisma.group.findMany({ where: { shopDomain: shop.domain } })).map((group) => [group.id, group]),
   );
   const touched: string[] = [];
+  const createdIds: string[] = [];
 
   for (const row of rows) {
     const group = groups.get(row.groupId);
@@ -119,10 +239,16 @@ export async function importEmployees(
       // 1. Find the Shopify customer: the ID from the file, the one we already know, or by email.
       let customerId = row.customerId ?? existing?.customerId ?? null;
       let customerTags: string[] = [];
+      let customerCreated = false;
+      let tagsAdded: string[] = [];
+      let stale: string[] = [];
+      // Names from the store account fill in what the file leaves out.
+      let accountName: { firstName: string | null; lastName: string | null } = { firstName: null, lastName: null };
       if (customerId) {
         const customer = await fetchCustomer(admin, customerId);
         if (!customer) throw new RowError(`Shopify has no customer ${customerId}`);
         customerTags = customer.tags;
+        accountName = customer;
       } else {
         const customer = await findCustomerByEmail(admin, row.email);
         if (customer && !customer.verifiedEmail) {
@@ -135,6 +261,7 @@ export async function importEmployees(
         if (customer) {
           customerId = customer.id;
           customerTags = customer.tags;
+          accountName = customer;
           outcome.customersLinked++;
         } else if (options.createMissingCustomers) {
           const created = await createCustomer(admin, {
@@ -145,19 +272,24 @@ export async function importEmployees(
           });
           customerId = created.id;
           customerTags = created.tags;
+          customerCreated = true;
+          tagsAdded = [group.customerTag];
           outcome.customersCreated++;
         }
       }
 
       // 2. Give the customer the group's tag.
       if (customerId) {
-        if (!customerTags.includes(group.customerTag)) await addTags(admin, customerId, [group.customerTag]);
+        if (!customerTags.includes(group.customerTag)) {
+          await addTags(admin, customerId, [group.customerTag]);
+          tagsAdded = [group.customerTag];
+        }
         // The file says which group the person is in: other groups' tags come off, or a group with a lower
         // priority number would keep them. Tags that are not group tags are left alone.
         const otherGroupTags = new Set(
           [...groups.values()].filter((other) => other.id !== group.id).map((other) => other.customerTag),
         );
-        const stale = customerTags.filter((tag) => otherGroupTags.has(tag.toLowerCase()));
+        stale = customerTags.filter((tag) => otherGroupTags.has(tag.toLowerCase()));
         if (stale.length) await removeTags(admin, customerId, stale);
         customerTags = [...new Set([...customerTags.filter((tag) => !stale.includes(tag)), group.customerTag])];
       } else {
@@ -166,16 +298,20 @@ export async function importEmployees(
 
       // 3. Save the employee.
       const data = {
-        firstName: row.firstName ?? existing?.firstName ?? null,
-        lastName: row.lastName ?? existing?.lastName ?? null,
+        firstName: row.firstName ?? existing?.firstName ?? accountName.firstName ?? null,
+        lastName: row.lastName ?? existing?.lastName ?? accountName.lastName ?? null,
         customerId,
         groupId: group.id,
         tags: customerId ? customerTags.map((tag) => tag.toLowerCase()) : (existing?.tags ?? []),
         status: 'ACTIVE' as const,
+        ...(existing?.groupId === group.id ? {} : { joinedGroupAt: new Date() }),
       };
+      const change = { customerId, tagsAdded, tagsRemoved: stale, customerCreated };
       if (!existing) {
         const created = await prisma.employee.create({ data: { ...data, shopDomain: shop.domain, email: row.email } });
         touched.push(created.id);
+        createdIds.push(created.id);
+        changes.push({ employeeId: created.id, created: true, before: null, ...change });
         outcome.created++;
       } else {
         const changed =
@@ -184,6 +320,22 @@ export async function importEmployees(
           existing.status !== 'ACTIVE' ||
           existing.firstName !== data.firstName ||
           existing.lastName !== data.lastName;
+        if (changed || tagsAdded.length || stale.length) {
+          changes.push({
+            employeeId: existing.id,
+            created: false,
+            before: {
+              groupId: existing.groupId,
+              status: existing.status,
+              firstName: existing.firstName,
+              lastName: existing.lastName,
+              customerId: existing.customerId,
+              tags: existing.tags,
+              joinedGroupAt: existing.joinedGroupAt?.toISOString() ?? null,
+            },
+            ...change,
+          });
+        }
         if (changed) {
           await prisma.employee.update({ where: { id: existing.id }, data });
           outcome.updated++;
@@ -207,18 +359,142 @@ export async function importEmployees(
     }
   }
 
+  const fileName = (options.fileName ?? 'employees.csv').slice(0, 120);
+  const batch = await prisma.$transaction(async (tx) => {
+    const saved = await tx.importBatch.create({
+      data: {
+        shopDomain: shop.domain,
+        fileName,
+        actor,
+        summary: {
+          created: outcome.created,
+          updated: outcome.updated,
+          unchanged: outcome.unchanged,
+          failed: outcome.failed.length,
+        },
+        changes: changes as unknown as Prisma.InputJsonValue,
+        emailNewPeople: options.emailNewPeople ?? false,
+      },
+    });
+    await audit(tx, shop.domain, {
+      actor,
+      action: 'employees.imported',
+      subjectType: 'import',
+      subjectId: saved.id,
+      summary:
+        `Imported ${fileName}: ${String(outcome.created)} new, ${plural(outcome.updated, 'update')}` +
+        (outcome.customersCreated ? `, ${plural(outcome.customersCreated, 'store account')} created` : '') +
+        (outcome.failed.length ? `, ${String(outcome.failed.length)} skipped` : ''),
+      detail: { ...outcome, batchId: saved.id, failed: outcome.failed.map(({ line, message }) => ({ line, message })) },
+    });
+    return saved;
+  });
+  outcome.batchId = batch.id;
+  await pushSnapshotsQuietly(shop, admin, { id: { in: touched } });
+
+  if (options.emailNewPeople && createdIds.length) {
+    const people = await prisma.employee.findMany({ where: { id: { in: createdIds } } });
+    let queued = 0;
+    for (const person of people) {
+      const sent = await queueEmail(
+        shop,
+        person,
+        'WELCOME',
+        `welcome:${person.id}`,
+        welcomeEmail(
+          person.firstName ?? personName(person),
+          shop.name || 'your store',
+          `https://${shop.domain}/account`,
+        ),
+      );
+      if (sent) queued++;
+    }
+    outcome.emailsQueued = queued;
+  }
+  return outcome;
+}
+
+export type UndoImportResult = { ok: true; reverted: number } | { ok: false; message: string };
+
+/**
+ * Undoes a whole import within 24 hours: tags come back off (and other group tags back on), people it
+ * added lose access (or are removed when nothing happened to them since), and people it changed go back to
+ * how they were. Store accounts it created in Shopify stay, without the tag.
+ */
+export async function undoImport(
+  shop: Shop,
+  admin: AdminClient,
+  actor: string,
+  batchId: string,
+  now = new Date(),
+): Promise<UndoImportResult> {
+  const batch = await prisma.importBatch.findFirst({ where: { id: batchId, shopDomain: shop.domain } });
+  if (!batch) return { ok: false, message: 'That import no longer exists' };
+  if (batch.undoneAt) return { ok: false, message: 'This import was already undone' };
+  if (now.getTime() - batch.createdAt.getTime() > IMPORT_UNDO_MS) {
+    return { ok: false, message: 'Imports can be undone for 24 hours; this one is older' };
+  }
+  // Claim the batch first so two clicks undo it once.
+  const claimed = await prisma.importBatch.updateMany({
+    where: { id: batch.id, undoneAt: null },
+    data: { undoneAt: now, undoneBy: actor },
+  });
+  if (claimed.count === 0) return { ok: false, message: 'This import was already undone' };
+
+  const changes = (batch.changes as unknown as ImportChange[]).slice().reverse();
+  const touched: string[] = [];
+  let reverted = 0;
+  for (const change of changes) {
+    try {
+      if (change.customerId) {
+        if (change.tagsAdded.length) await removeTags(admin, change.customerId, change.tagsAdded);
+        if (change.tagsRemoved.length) await addTags(admin, change.customerId, change.tagsRemoved);
+      }
+      await prisma.$transaction(async (tx) => {
+        const employee = await tx.employee.findUnique({
+          where: { id: change.employeeId },
+          include: { _count: { select: { ledger: true } } },
+        });
+        if (!employee) return;
+        if (change.created || !change.before) {
+          if (employee._count.ledger === 0) await tx.employee.delete({ where: { id: employee.id } });
+          else {
+            await tx.employee.update({
+              where: { id: employee.id },
+              data: { status: 'INACTIVE', tags: employee.tags.filter((tag) => !change.tagsAdded.includes(tag)) },
+            });
+          }
+          return;
+        }
+        const before = change.before;
+        await tx.employee.update({
+          where: { id: employee.id },
+          data: {
+            groupId: before.groupId,
+            status: before.status,
+            firstName: before.firstName,
+            lastName: before.lastName,
+            customerId: before.customerId,
+            tags: before.tags,
+            joinedGroupAt: before.joinedGroupAt ? new Date(before.joinedGroupAt) : null,
+          },
+        });
+        touched.push(employee.id);
+      });
+      reverted++;
+    } catch (error) {
+      console.error('[import] could not undo a row', error instanceof Error ? error.name : 'unknown');
+    }
+  }
   await audit(prisma, shop.domain, {
     actor,
-    action: 'employees.imported',
-    subjectType: 'employee',
-    summary:
-      `Imported ${plural(rows.length, 'row')}: ${String(outcome.created)} new, ${String(outcome.updated)} updated` +
-      (outcome.customersCreated ? `, ${plural(outcome.customersCreated, 'Shopify customer')} created` : '') +
-      (outcome.failed.length ? `, ${outcome.failed.length} failed` : ''),
-    detail: { ...outcome, failed: outcome.failed.map(({ line, message }) => ({ line, message })) },
+    action: 'employees.import_undone',
+    subjectType: 'import',
+    subjectId: batch.id,
+    summary: `Undid the import of ${batch.fileName}: ${plural(reverted, 'person', 'people')} put back`,
   });
   await pushSnapshotsQuietly(shop, admin, { id: { in: touched } });
-  return outcome;
+  return { ok: true, reverted };
 }
 
 /** Offboarding: the customer loses the group tag (and with it access at checkout); history is kept. */
@@ -242,7 +518,7 @@ export async function removeAccess(shop: Shop, admin: AdminClient, actor: string
       action: 'employee.access_removed',
       subjectType: 'employee',
       subjectId: employee.id,
-      summary: `Removed ${employee.email ?? 'an employee'} from ${employee.group?.name ?? 'their group'}`,
+      summary: `Removed ${personName(employee)} from ${employee.group?.name ?? 'their group'}`,
     });
   });
   return true;

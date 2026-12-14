@@ -121,11 +121,11 @@
           "validationAdd": {
             "errors": [
               {
-                "message": "Staff orders are limited to $300.00. This cart is $600.00.",
+                "message": "Staff orders can be up to $300.00. This one is $600.00.",
                 "target": "$.cart"
               },
               {
-                "message": "This order ($600.00) is more than your remaining quarterly allowance ($500.00).",
+                "message": "This order is $600.00. You have $500.00 left of your Staff allowance.",
                 "target": "$.cart"
               }
             ]

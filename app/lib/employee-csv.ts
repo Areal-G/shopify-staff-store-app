@@ -117,11 +117,26 @@ export interface CsvProblem {
   message: string;
 }
 
+/** Every row of the file as written, with its problems: what the Check step lists and lets you fix. */
+export interface CsvLine {
+  line: number;
+  email: string;
+  firstName: string;
+  lastName: string;
+  group: string;
+  customerId: string;
+  problems: CsvProblem[];
+}
+
 export interface CsvImportResult {
   rows: EmployeeRow[];
   errors: CsvProblem[];
   warnings: CsvProblem[];
+  lines: CsvLine[];
 }
+
+/** Corrections typed on the Check step, by file line. They replace what the file says. */
+export type CsvFixes = ReadonlyMap<number, Partial<Record<'email' | 'group' | 'first_name' | 'last_name', string>>>;
 
 // Deliberately simple: one @, something before it, a dot in the domain, no spaces.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -131,15 +146,21 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-export function validateEmployeeCsv(text: string, groups: readonly GroupRef[]): CsvImportResult {
+export function validateEmployeeCsv(
+  text: string,
+  groups: readonly GroupRef[],
+  fixes: CsvFixes = new Map(),
+): CsvImportResult {
   const errors: CsvProblem[] = [];
   const warnings: CsvProblem[] = [];
   const rows: EmployeeRow[] = [];
+  const lines: CsvLine[] = [];
 
   if (text.length > MAX_IMPORT_BYTES) {
     return {
       rows,
       warnings,
+      lines,
       errors: [{ line: 0, message: 'The file is larger than 1 MB; split it into smaller files' }],
     };
   }
@@ -149,12 +170,12 @@ export function validateEmployeeCsv(text: string, groups: readonly GroupRef[]): 
     records = parseCsv(text);
   } catch (error) {
     if (error instanceof CsvSyntaxError)
-      return { rows, warnings, errors: [{ line: error.line, message: error.message }] };
+      return { rows, warnings, lines, errors: [{ line: error.line, message: error.message }] };
     throw error;
   }
 
   const [header, ...body] = records;
-  if (!header) return { rows, warnings, errors: [{ line: 1, message: 'The file is empty' }] };
+  if (!header) return { rows, warnings, lines, errors: [{ line: 1, message: 'The file is empty' }] };
 
   const columns = header.fields.map((name) =>
     name
@@ -176,14 +197,15 @@ export function validateEmployeeCsv(text: string, groups: readonly GroupRef[]): 
       warnings.push({ line: header.line, column: name, message: `Column "${name}" is not used and will be ignored` });
     }
   }
-  if (errors.length > 0) return { rows, warnings, errors };
+  if (errors.length > 0) return { rows, warnings, errors, lines };
 
   if (body.length === 0)
-    return { rows, warnings, errors: [{ line: header.line, message: 'The file has no employees' }] };
+    return { rows, warnings, lines, errors: [{ line: header.line, message: 'The file has no employees' }] };
   if (body.length > MAX_IMPORT_ROWS) {
     return {
       rows,
       warnings,
+      lines,
       errors: [{ line: 0, message: `The file has ${body.length} rows; import at most ${MAX_IMPORT_ROWS} at a time` }],
     };
   }
@@ -194,6 +216,8 @@ export function validateEmployeeCsv(text: string, groups: readonly GroupRef[]): 
     groupsByKey.set(group.customerTag.trim().toLowerCase(), group);
   }
   const read = (record: CsvRecord, column: string) => {
+    const fixed = fixes.get(record.line)?.[column as 'email'];
+    if (fixed !== undefined) return fixed.trim();
     const position = index.get(column);
     return position === undefined ? '' : (record.fields[position] ?? '').trim();
   };
@@ -252,6 +276,15 @@ export function validateEmployeeCsv(text: string, groups: readonly GroupRef[]): 
 
     const firstName = read(record, 'first_name').slice(0, 100) || null;
     const lastName = read(record, 'last_name').slice(0, 100) || null;
+    lines.push({
+      line: record.line,
+      email,
+      firstName: firstName ?? '',
+      lastName: lastName ?? '',
+      group: group?.name ?? groupValue,
+      customerId: customerValue,
+      problems,
+    });
 
     if (problems.length > 0 || !group) {
       errors.push(...problems);
@@ -260,5 +293,5 @@ export function validateEmployeeCsv(text: string, groups: readonly GroupRef[]): 
     rows.push({ line: record.line, email, firstName, lastName, groupId: group.id, groupName: group.name, customerId });
   }
 
-  return { rows, errors, warnings };
+  return { rows, errors, warnings, lines };
 }

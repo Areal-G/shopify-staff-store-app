@@ -5,11 +5,14 @@
 import { Prisma, type Shop } from '@prisma/client';
 import prisma from '../db.server';
 import { decimalToMinor, formatMinorPlain } from '../../shared/money';
-import { periodKeyLabel, periodLabel } from '../../shared/periods';
+import { periodLabel } from '../../shared/periods';
 import { normalizeTag } from '../lib/function-config-builder';
 import { periodWindowAt } from '../lib/time-zones';
 import type { AdminClient } from './admin-client.server';
-import { pushSnapshotsQuietly } from './allowances.server';
+import { balanceFor, pushSnapshotsQuietly } from './allowances.server';
+import { lowBalanceEmail, queueEmail } from './email.server';
+import { isLowBalance } from '../lib/allowance';
+import { personName } from '../lib/format';
 import { audit } from './audit.server';
 import { bumpConfigVersion, pushFunctionConfigQuietly } from './sync.server';
 import { isValidTimeZone } from '../lib/time-zones';
@@ -72,6 +75,16 @@ export interface OrderPayload {
   current_subtotal_price?: string;
   current_subtotal_price_set?: { shop_money?: { amount?: string; currency_code?: string } };
   customer?: { id?: number | string; admin_graphql_api_id?: string } | null;
+  line_items?: { quantity?: number; product_id?: number | string | null; title?: string }[];
+}
+
+/** Items in the order, for the history ("2 items"). */
+export function orderItemCount(payload: OrderPayload): number | null {
+  if (!Array.isArray(payload.line_items)) return null;
+  return payload.line_items.reduce(
+    (sum, line) => sum + (Number.isSafeInteger(line.quantity) ? (line.quantity ?? 0) : 0),
+    0,
+  );
 }
 
 function orderGid(payload: OrderPayload): string | null {
@@ -98,7 +111,7 @@ export async function handleOrderCreated(
   payload: OrderPayload,
   admin: AdminClient | null,
 ): Promise<WebhookOutcome> {
-  const touched = { shop: null as Shop | null, employeeId: null as string | null };
+  const touched = { shop: null as Shop | null, employeeId: null as string | null, subtotalCents: 0 };
   const outcome = await processOnce(delivery, async (tx) => {
     const shop = await shopRow(tx, delivery.shop);
     touched.shop = shop;
@@ -130,6 +143,7 @@ export async function handleOrderCreated(
       Number.isNaN(placedAt.getTime()) ? new Date() : placedAt,
       shop.timezone,
       employee.group.period,
+      shop.quarterStartMonth,
     );
     await tx.ledgerEntry.create({
       data: {
@@ -141,8 +155,10 @@ export async function handleOrderCreated(
         currency: subtotal.currency,
         orderId: order,
         orderName: payload.name ?? null,
+        itemCount: orderItemCount(payload),
         actor: `webhook:${delivery.topic}`,
         idempotencyKey: `spend:${order}`,
+        createdAt: Number.isNaN(placedAt.getTime()) ? undefined : placedAt,
       },
     });
     await audit(tx, shop.domain, {
@@ -152,15 +168,87 @@ export async function handleOrderCreated(
       subjectId: employee.id,
       summary:
         employee.group.allowanceCents === null
-          ? `Order ${payload.name ?? order} (${formatMinorPlain(subtotal.cents, subtotal.currency)}) by ${employee.email ?? 'an employee'} counted for ${periodLabel(window.key, employee.group.period)}`
-          : `Order ${payload.name ?? order} used ${formatMinorPlain(subtotal.cents, subtotal.currency)} of ${employee.email ?? 'an employee'}'s ${periodLabel(window.key, employee.group.period)} allowance`,
+          ? `Order ${payload.name ?? order} (${formatMinorPlain(subtotal.cents, subtotal.currency)}) by ${personName(employee)} counted for ${periodLabel(window.key, employee.group.period)}`
+          : `Order ${payload.name ?? order} used ${formatMinorPlain(subtotal.cents, subtotal.currency)} of ${personName(employee)}'s ${periodLabel(window.key, employee.group.period)} allowance`,
       detail: { orderId: order, amountCents: subtotal.cents, periodKey: window.key },
     });
     touched.employeeId = employee.id;
+    touched.subtotalCents = subtotal.cents;
     return 'processed';
   });
-  if (touched.shop && touched.employeeId) await pushSnapshotsQuietly(touched.shop, admin, { id: touched.employeeId });
+  if (touched.shop && touched.employeeId) {
+    await pushSnapshotsQuietly(touched.shop, admin, { id: touched.employeeId });
+    await afterOrder(touched.shop, touched.employeeId, payload, touched.subtotalCents);
+  }
   return outcome;
+}
+
+/**
+ * After an order is counted: log the rules it broke (orders go through in Warn only mode, and orders from
+ * the admin or POS skip checkout's rules), and queue the low-balance email once per period.
+ */
+async function afterOrder(shop: Shop, employeeId: string, payload: OrderPayload, subtotalCents: number) {
+  try {
+    const employee = await prisma.employee.findUnique({ where: { id: employeeId }, include: { group: true } });
+    const group = employee?.group;
+    if (!employee || !group) return;
+    const balance = await balanceFor(shop, employee);
+    const money = (cents: number) => formatMinorPlain(cents, shop.currency);
+    const broken: string[] = [];
+    if (group.maxOrderValueCents !== null && subtotalCents > group.maxOrderValueCents) {
+      broken.push(`over the ${money(group.maxOrderValueCents)} order cap`);
+    }
+    if (group.maxQuantityPerProduct !== null) {
+      const perProduct = new Map<string, { title: string; quantity: number }>();
+      for (const line of payload.line_items ?? []) {
+        if (line.product_id === null || line.product_id === undefined) continue;
+        const key = String(line.product_id);
+        const entry = perProduct.get(key) ?? { title: line.title ?? 'a product', quantity: 0 };
+        entry.quantity += Number.isSafeInteger(line.quantity) ? (line.quantity ?? 0) : 0;
+        perProduct.set(key, entry);
+      }
+      for (const { title, quantity } of perProduct.values()) {
+        if (quantity > group.maxQuantityPerProduct) {
+          broken.push(`${String(quantity)} of ${title}, over the limit of ${String(group.maxQuantityPerProduct)}`);
+        }
+      }
+    }
+    if (group.maxOrdersPerPeriod !== null && balance && balance.orders > group.maxOrdersPerPeriod) {
+      broken.push(`order ${String(balance.orders)} of ${String(group.maxOrdersPerPeriod)} this period`);
+    }
+    const tracked = group.allowanceCents !== null && !group.issueStoreCredit;
+    const remaining = balance?.summary.remainingCents ?? null;
+    if (tracked && remaining !== null && remaining < 0) {
+      broken.push(`${money(-remaining)} over the allowance`);
+    }
+    if (broken.length) {
+      const mode = shop.enforcementMode === 'WARN' ? 'Warn only let it through' : 'it did not go through checkout';
+      await audit(prisma, shop.domain, {
+        actor: 'checkout',
+        action: 'checkout.let_through',
+        subjectType: 'employee',
+        subjectId: employee.id,
+        summary: `Order ${payload.name ?? ''} by ${personName(employee)} broke a ${group.name} rule (${mode}): ${broken.join('; ')}`,
+        detail: { order: payload.name ?? null, broken, mode: shop.enforcementMode },
+      });
+    }
+    if (shop.lowBalanceEmail && balance && tracked && isLowBalance(balance.summary)) {
+      await queueEmail(
+        shop,
+        employee,
+        'LOW_BALANCE',
+        `low:${employee.id}:${balance.periodKey}`,
+        lowBalanceEmail(
+          employee.firstName ?? personName(employee),
+          balance.summary.remainingCents ?? 0,
+          shop.currency,
+          shop.name || 'the staff store',
+        ),
+      );
+    }
+  } catch (error) {
+    console.error('[orders] could not check the order against the rules', error instanceof Error ? error.name : error);
+  }
 }
 
 export async function handleOrderCancelled(
@@ -199,7 +287,8 @@ export async function handleOrderCancelled(
       action: 'order.cancelled',
       subjectType: 'employee',
       subjectId: spend.employeeId,
-      summary: `Order ${spend.orderName ?? order} was cancelled; ${formatMinorPlain(-spend.amountCents, spend.currency)} went back to ${spend.employee.email ?? 'the employee'}'s ${periodKeyLabel(spend.periodKey)} allowance`,
+      summary: `Order ${spend.orderName ?? order} cancelled: ${formatMinorPlain(-spend.amountCents, spend.currency)} back to ${personName(spend.employee)}`,
+      detail: { orderId: order, amountCents: -spend.amountCents, periodKey: spend.periodKey },
     });
     touched.employeeId = spend.employeeId;
     return 'processed';
@@ -278,6 +367,7 @@ export async function handleCustomerUpdated(
           lastName: payload.last_name ?? null,
           tags,
           groupId: group?.id ?? null,
+          joinedGroupAt: new Date(),
           status: 'ACTIVE',
           customerUpdatedAt: updatedAt,
         },
@@ -287,7 +377,7 @@ export async function handleCustomerUpdated(
         action: 'employee.added_by_tag',
         subjectType: 'employee',
         subjectId: created.id,
-        summary: `${created.email ?? customerId} was tagged "${group?.customerTag ?? ''}" in Shopify and joined ${group?.name ?? 'a group'}`,
+        summary: `${personName(created)} joined ${group?.name ?? 'a group'} because their customer got the tag ${group?.customerTag ?? ''}`,
       });
       touched.employeeId = created.id;
       return 'processed';
