@@ -28,6 +28,7 @@ export const REDIRECT_TOASTS = {
   'access-removed': 'Access removed',
   'demo-reset': 'Demo data reset',
   'demo-empty': 'Started with an empty shop',
+  'demo-fresh': 'Started a store halfway through setup',
 } as const;
 
 export type RedirectToast = keyof typeof REDIRECT_TOASTS;
