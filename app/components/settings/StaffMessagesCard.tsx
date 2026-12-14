@@ -1,10 +1,8 @@
-import { MAX_MESSAGE_LENGTH, PLACEHOLDERS } from '../../../shared/messages';
+import { MAX_MESSAGE_LENGTH, MESSAGE_PLACEHOLDERS } from '../../../shared/messages';
 import type { FieldErrors } from '../../lib/forms';
 import type { SettingsView } from '../../services/settings-page.server';
 import { Card, Chip, Field, Switch } from '../ui';
 import { SettingRow } from './SettingRow';
-
-const PLACEHOLDER_HINT = `Words in braces are filled in: ${PLACEHOLDERS.join(', ')}.`;
 
 function ThemeBlockChip({ inTheme }: { inTheme: boolean | null }) {
   if (inTheme === null) return null;
@@ -18,7 +16,7 @@ function MessageField({ message, error }: { message: SettingsView['messages'][nu
       name={`message.${message.key}`}
       defaultValue={message.value}
       placeholder={message.placeholder}
-      hint={PLACEHOLDER_HINT}
+      hint={`Words in braces are filled in: ${MESSAGE_PLACEHOLDERS[message.key].map((word) => `{${word}}`).join(', ')}.`}
       error={error}
       maxLength={MAX_MESSAGE_LENGTH}
     />

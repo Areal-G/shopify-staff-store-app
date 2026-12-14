@@ -94,7 +94,7 @@ function accessProblems(config: FunctionConfig, cart: CartSnapshot, group: Group
     if (!rule) return;
     reported.add(product.id);
     const lines = cart.lines.flatMap((other, at) => (other.product?.id === product.id ? [at] : []));
-    const values = { product: product.title, group: groupName };
+    const values = { product: product.title };
     // The default messages never name the tags: they are the store's internal labels, not words for shoppers.
     const message = rule.message
       ? fillMessage(rule.message, values)
@@ -115,6 +115,7 @@ function accessProblems(config: FunctionConfig, cart: CartSnapshot, group: Group
         product: rule.name,
         limit: String(rule.maxPerOrder),
         group: groupName,
+        total: String(quantity),
       });
       problems.push({ ...problem('collectionPerOrder', message, lines, rule.maxPerOrder, quantity), ruleId: rule.id });
     }
@@ -192,7 +193,7 @@ function limitProblems(
     if (subtotalCents > remaining) {
       const message =
         remaining <= 0
-          ? say(config, 'allowanceUsed', { group: group.name })
+          ? say(config, 'allowanceUsed', { group: group.name, total: money(subtotalCents) })
           : say(config, 'allowance', { group: group.name, limit: money(remaining), total: money(subtotalCents) });
       problems.push(problem(remaining <= 0 ? 'allowanceUsed' : 'allowance', message, [], remaining, subtotalCents));
     }

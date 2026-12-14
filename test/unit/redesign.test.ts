@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkMessage, DEFAULT_MESSAGES, fillMessage } from '../../shared/messages';
+import { checkMessage, DEFAULT_MESSAGES, fillMessage, PLACEHOLDERS } from '../../shared/messages';
 import { parsePeriodKey, periodDates, periodKey, periodLabel } from '../../shared/periods';
 import { balanceTone, isLowBalance, summarizeAllowance } from '../../app/lib/allowance';
 import { validateEmployeeCsv } from '../../app/lib/employee-csv';
@@ -58,10 +58,10 @@ describe('checkout messages', () => {
   });
 
   it('refuses unknown words in braces, empty and overlong messages', () => {
-    expect(checkMessage('Up to {limit}.')).toBeNull();
-    expect(checkMessage('Up to {limt}.')).toMatch(/limt/);
-    expect(checkMessage('   ')).not.toBeNull();
-    expect(checkMessage('x'.repeat(201))).not.toBeNull();
+    expect(checkMessage('Up to {limit}.', PLACEHOLDERS)).toBeNull();
+    expect(checkMessage('Up to {limt}.', PLACEHOLDERS)).toMatch(/limt/);
+    expect(checkMessage('   ', PLACEHOLDERS)).not.toBeNull();
+    expect(checkMessage('x'.repeat(201), PLACEHOLDERS)).not.toBeNull();
   });
 
   it('reads edited messages from the settings form and rejects a bad one', () => {

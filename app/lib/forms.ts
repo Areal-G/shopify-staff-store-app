@@ -2,7 +2,13 @@
 
 import { z } from 'zod';
 import { decimalToMinor, minorDigits } from '../../shared/money';
-import { checkMessage, MESSAGE_KEYS, type MessageKey } from '../../shared/messages';
+import {
+  checkMessage,
+  MESSAGE_KEYS,
+  MESSAGE_PLACEHOLDERS,
+  RULE_MESSAGE_PLACEHOLDERS,
+  type MessageKey,
+} from '../../shared/messages';
 import { PERIODS } from '../../shared/periods';
 
 export type FieldErrors = Record<string, string>;
@@ -120,7 +126,9 @@ export function parseRuleForm(form: FormData, collectionsById: Map<string, strin
     allowedTags: z.array(tag).max(20),
     maxPerOrder: positiveIntOrNull('The per-order limit'),
     mode: z.enum(['BLOCK', 'HIDE'], 'Choose what shoppers outside the groups see'),
-    message: z.string().max(200, 'Keep the message under 200 characters'),
+    message: z.string().refine((value) => !value || checkMessage(value, RULE_MESSAGE_PLACEHOLDERS) === null, {
+      error: (issue) => checkMessage(String(issue.input), RULE_MESSAGE_PLACEHOLDERS) ?? 'Check the message',
+    }),
     enabled: z.boolean(),
   });
   const tags = [
@@ -220,7 +228,7 @@ export function parseSettingsForm(form: FormData) {
   for (const key of MESSAGE_KEYS) {
     const value = form.get(`message.${key}`);
     if (typeof value !== 'string') continue;
-    const problem = checkMessage(value);
+    const problem = checkMessage(value, MESSAGE_PLACEHOLDERS[key]);
     if (problem) errors[`message.${key}`] = problem;
     else messages[key] = value.trim();
   }
