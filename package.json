@@ -26,6 +26,7 @@
     "test:function": "vitest run --project function",
     "dev:demo": "node scripts/demo.mjs dev",
     "start:demo": "node scripts/demo.mjs start",
+    "start:public-demo": "node scripts/demo.mjs public",
     "test:e2e": "npm run build && playwright test --project e2e",
     "screenshots": "npm run build && playwright test --project screenshots"
   },

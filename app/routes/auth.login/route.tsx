@@ -3,15 +3,23 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import { Form, useActionData, useLoaderData } from 'react-router';
 
 import { login } from '../../shopify.server';
+import { isPublicDemo } from '../../services/demo.server';
 import { loginErrorMessage } from './error.server';
 
+/** The public demo has no Shopify login, so it never starts one for a shop someone types in. */
+function refuseInPublicDemo() {
+  if (isPublicDemo()) throw new Response('Not found', { status: 404 });
+}
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
+  refuseInPublicDemo();
   const errors = loginErrorMessage(await login(request));
 
   return { errors };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
+  refuseInPublicDemo();
   const errors = loginErrorMessage(await login(request));
 
   return {

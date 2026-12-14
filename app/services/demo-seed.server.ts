@@ -3,7 +3,7 @@
 // placed inside the current quarter (Oct, Nov and Dec for the fourth), then the audit log is moved to the
 // times those things happened, so the overview and the history read like a store mid-quarter.
 
-import prisma from '../db.server';
+import prisma, { demoDatabase } from '../db.server';
 import type { GroupInput, RuleInput } from '../lib/forms';
 import { localDateAt, periodWindowAt, startOfLocalDay } from '../lib/time-zones';
 import { addManualEntry, issueGroupStoreCredit } from './allowances.server';
@@ -529,9 +529,15 @@ declare global {
   var demoSeeded: Promise<void> | undefined;
 }
 
-/** In demo mode the Admin API lives in memory, so each server start begins from fresh demo data. */
+/**
+ * In demo mode the Admin API lives in memory, so each server start begins from fresh demo data. The public demo's
+ * database lives in memory too, and gets its tables first.
+ */
 export function ensureDemoSeeded(): Promise<void> {
-  globalThis.demoSeeded ??= seedDemoData('seeded').catch((error: unknown) => {
+  globalThis.demoSeeded ??= (async () => {
+    await demoDatabase?.migrate();
+    await seedDemoData('seeded');
+  })().catch((error: unknown) => {
     globalThis.demoSeeded = undefined;
     throw error;
   });

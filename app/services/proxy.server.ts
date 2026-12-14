@@ -20,7 +20,8 @@ export async function requireProxy(request: Request): Promise<ProxyContext | nul
   const params = new URL(request.url).searchParams;
   let domain: string;
   if (isDemoMode()) {
-    // The demo has no Shopify in front of it, so nothing signs the request; it only ever runs on localhost.
+    // The demo has no Shopify in front of it, so nothing signs the request. It answers for the sample shop
+    // only: on localhost, or in the public demo, whose data is the sample data and nothing else.
     await ensureDemoSeeded();
     domain = DEMO_SHOP_DOMAIN;
   } else {
