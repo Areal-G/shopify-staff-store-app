@@ -890,6 +890,12 @@ body {
 }
 
 /* ---------- bits used on several pages ---------- */
+@media (min-width: 1000px) {
+  .sticky-side {
+    position: sticky;
+    top: 72px;
+  }
+}
 .box-line {
   padding: 10px 12px;
   border-radius: 10px;
@@ -960,8 +966,13 @@ body {
   flex-direction: column;
 }
 .menu__list button,
-.menu__list a {
+.menu__list form {
+  display: contents;
+}
+.menu__list a,
+.menu__list button {
   all: unset;
+  display: block;
   cursor: pointer;
   padding: 6px 10px;
   border-radius: 6px;
