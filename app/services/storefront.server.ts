@@ -45,6 +45,8 @@ export async function storefrontAllowance(
         employeeId: employee.id,
         // Refunds the store does not count gave nothing back, so they are not listed as money added.
         ...(shop.countRefunds ? {} : { kind: { not: 'REFUND' } }),
+        // Store credit only shows once Shopify confirmed it: a failed or unanswered call added nothing.
+        OR: [{ storeCreditStatus: null }, { storeCreditStatus: 'ISSUED' }],
       },
       orderBy: { createdAt: 'desc' },
       take: HISTORY_LINES,

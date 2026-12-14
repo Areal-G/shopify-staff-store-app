@@ -70,6 +70,34 @@ describe('the account block', () => {
     expect(view.balance).toMatchObject({ storeCredit: true, tone: 'ok', left: '$0.00' });
   });
 
+  it('lists store credit in the history only once Shopify confirmed it', async () => {
+    const ama = await prisma.employee.findFirstOrThrow({ where: { email: 'ama.mensah@fernhill.example' } });
+    for (const [key, status] of [
+      ['failed', 'FAILED'],
+      ['unknown', 'UNKNOWN'],
+      ['pending', 'PENDING'],
+    ] as const) {
+      await prisma.ledgerEntry.create({
+        data: {
+          shopDomain: shop.domain,
+          employeeId: ama.id,
+          periodKey: '2026-Q4',
+          kind: 'TOP_UP',
+          amountCents: 5000,
+          currency: 'USD',
+          note: `never confirmed (${key})`,
+          actor: 'test',
+          idempotencyKey: `manual:test-${key}`,
+          storeCreditStatus: status,
+        },
+      });
+    }
+    const view = await storefrontAllowance(shop, await customerOf('ama.mensah@fernhill.example'), NOW);
+    if (!view.show) throw new Error('expected the block to show');
+    expect(view.history.map((line) => line.detail).join(' ')).not.toMatch(/never confirmed/);
+    expect(view.history.some((line) => line.title === 'Store credit added')).toBe(true);
+  });
+
   it('shows nothing to shoppers who are not staff, or when the store switched the block off', async () => {
     expect(await storefrontAllowance(shop, 'gid://shopify/Customer/1', NOW)).toEqual({ show: false });
     const hana = await customerOf('hana.kim@fernhill.example');
