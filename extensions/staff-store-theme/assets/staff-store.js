@@ -242,6 +242,8 @@
     if (!answer.show || !answer.balance) return;
     const pill = el('a', `ssa ssa-pill ssa-pill--${position}`, `${answer.balance.left} to spend`);
     pill.href = embed.dataset.account ?? '/account';
+    // The pill goes on <body>, outside the embed, so it takes the embed's accent with it.
+    pill.style.setProperty('--ssa-accent', getComputedStyle(embed).getPropertyValue('--ssa-accent'));
     document.body.append(pill);
     // Dark text on a light accent, white on a dark one, so the amount stays readable in any colour.
     if (luminance(getComputedStyle(pill).backgroundColor) > 0.4) pill.classList.add('ssa-pill--light');

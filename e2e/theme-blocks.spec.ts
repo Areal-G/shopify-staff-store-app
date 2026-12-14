@@ -65,7 +65,11 @@ test.describe('the theme blocks', () => {
   test('staff keep Add to cart and see what they have left', async ({ page, baseURL }) => {
     await serveShop(page, baseURL ?? '', HANA);
     await page.goto(`${SHOP}/products/chef-jacket`);
-    await expect(page.getByRole('link', { name: '$177.00 to spend' })).toHaveAttribute('href', '/account');
+    const pill = page.getByRole('link', { name: '$177.00 to spend' });
+    await expect(pill).toHaveAttribute('href', '/account');
+    // The pill sits on <body>, outside the embed that holds the accent colour, and must still wear it.
+    await expect(pill).toHaveCSS('background-color', 'rgb(47, 93, 75)');
+    await expect(pill).toHaveCSS('color', 'rgb(255, 255, 255)');
     await expect(page.getByRole('button', { name: 'Add to cart' })).toBeVisible();
   });
 });
