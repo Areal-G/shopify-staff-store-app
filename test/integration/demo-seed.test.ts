@@ -4,7 +4,9 @@ import { demoAdminApi, DEMO_SHOP_DOMAIN } from '../../app/services/demo.server';
 import { seedDemoData } from '../../app/services/demo-seed.server';
 import { action as demoReset } from '../../app/routes/app.demo.reset';
 import { resetDatabase, prisma } from '../support/db';
+import { createAdminClient } from '../../app/services/admin-client.server';
 import { balanceFor } from '../../app/services/allowances.server';
+import { employeeDirectory, moveToGroup } from '../../app/services/employee-directory.server';
 import { attentionItems, groupUsage, periodInfo, spendingByMonth } from '../../app/services/overview.server';
 
 describe('demo data', () => {
@@ -75,6 +77,36 @@ describe('demo data', () => {
       'Priya Shah joined Staff because their customer got the tag staff',
       'Order #5002 cancelled: $96.50 back to Ben Okafor',
     ]);
+  });
+
+  it('lists people like the Employees page and moves them between groups with their tags', async () => {
+    const now = new Date('2026-12-14T17:00:00Z');
+    vi.setSystemTime(now);
+    await resetDatabase();
+    await seedDemoData('seeded', now);
+    const shop = await prisma.shop.findUniqueOrThrow({ where: { domain: DEMO_SHOP_DOMAIN } });
+
+    const all = await employeeDirectory(shop, {});
+    expect(all.counts).toMatchObject({ all: 16, low: 3, noaccount: 2, removed: 1 });
+    expect(all.rows).toHaveLength(8);
+    expect(all.rows.slice(0, 3).map((row) => row.name)).toEqual(['Ana Silva', 'Tom Becker', 'Lucia Fernandez']);
+    expect((await employeeDirectory(shop, { tab: 'low' })).rows.map((row) => row.flag)).toEqual(['low', 'low', 'low']);
+    expect((await employeeDirectory(shop, { search: 'hana' })).rows.map((row) => row.email)).toEqual([
+      'hana.kim@fernhill.example',
+    ]);
+
+    const fake = demoAdminApi();
+    const admin = createAdminClient(fake.transport);
+    const ana = await prisma.employee.findFirstOrThrow({ where: { email: 'ana.silva@fernhill.example' } });
+    const managers = await prisma.group.findFirstOrThrow({ where: { customerTag: 'managers' } });
+    expect(await moveToGroup(shop, admin, 'Mia Ortiz', [ana.id], managers.id)).toEqual({ done: 1, skipped: 0 });
+    expect(fake.customer(ana.customerId ?? '')?.tags).toEqual(['managers']);
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ana.id } })).toMatchObject({
+      groupId: managers.id,
+      tags: ['managers'],
+    });
+    const moved = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'employee.moved' } });
+    expect(moved.summary).toBe('Moved Ana Silva from Staff to Managers');
   });
 
   it('has no reset route outside demo mode', async () => {
