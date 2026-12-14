@@ -266,7 +266,13 @@ export async function addManualEntry(
           check.cents >= 0
             ? `Topped up ${personName(employee)} by ${amount}${reason}`
             : `Took back ${amount} from ${personName(employee)}${reason}`,
-        detail: { amountCents: check.cents, periodKey: window.key, note: entry.note, storeCredit: useStoreCredit },
+        detail: {
+          entryId: entry.id,
+          amountCents: check.cents,
+          periodKey: window.key,
+          note: entry.note,
+          storeCredit: useStoreCredit,
+        },
       });
       return entry.id;
     });

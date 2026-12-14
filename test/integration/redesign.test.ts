@@ -203,6 +203,8 @@ describe('undo', () => {
       amountCents: -15000,
     });
     expect(canUndo(topUp, new Set([topUp.id]), topUp.periodKey, topUp.id)).toBe(false);
+    const logged = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'employee.topped_up' } });
+    expect(logged.detail).toMatchObject({ entryId: topUp.id, amountCents: 15000 });
     expect(await prisma.auditEvent.findFirst({ where: { action: 'employee.entry_undone' } })).toMatchObject({
       summary: 'Undid the $150.00 top-up for Ana Silva',
     });
