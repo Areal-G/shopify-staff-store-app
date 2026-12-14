@@ -41,7 +41,10 @@ export function crc32(bytes: Uint8Array): number {
 }
 
 /** A ZIP file holding the given files, uncompressed. Names should be plain ASCII ("employees.csv"). */
-export function zipFiles(files: readonly { name: string; content: string }[], date = new Date()): Uint8Array {
+export function zipFiles(
+  files: readonly { name: string; content: string }[],
+  date = new Date(),
+): Uint8Array<ArrayBuffer> {
   const encoder = new TextEncoder();
   const time = ((date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2)) & 0xffff;
   const day = (((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()) & 0xffff;

@@ -8,6 +8,7 @@ import { createAdminClient } from '../../app/services/admin-client.server';
 import { balanceFor, undoManualEntry } from '../../app/services/allowances.server';
 import { auditLogView } from '../../app/services/audit-log.server';
 import { employeeDirectory, moveToGroup } from '../../app/services/employee-directory.server';
+import { exportAllData } from '../../app/services/data-export.server';
 import { buildPreview } from '../../app/services/preview.server';
 import { attentionItems, groupUsage, periodInfo, spendingByMonth } from '../../app/services/overview.server';
 
@@ -173,6 +174,21 @@ describe('demo data', () => {
     const stopped = await auditLogView(shop, new URLSearchParams('tab=store&range=all'), now);
     const lucia = stopped.days.flatMap((day) => day.events).find((event) => event.summary.includes('Lucia'));
     expect(lucia?.link?.label).toBe('Open in preview');
+  });
+
+  it('exports everything the app holds as CSV files in one ZIP', async () => {
+    const now = new Date('2026-12-14T17:00:00Z');
+    vi.setSystemTime(now);
+    await resetDatabase();
+    await seedDemoData('seeded', now);
+    const shop = await prisma.shop.findUniqueOrThrow({ where: { domain: DEMO_SHOP_DOMAIN } });
+    const zip = new TextDecoder().decode(await exportAllData(shop, now));
+    for (const name of ['groups.csv', 'access-rules.csv', 'employees.csv', 'allowance-ledger.csv', 'audit-log.csv']) {
+      expect(zip).toContain(name);
+    }
+    expect(zip).toContain('Staff,staff,');
+    expect(zip).toContain('Hana Kim,hana.kim@fernhill.example,Staff,ACTIVE');
+    expect(zip).toContain('Wholesale Packs');
   });
 
   it('has no reset route outside demo mode', async () => {
