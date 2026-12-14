@@ -1,11 +1,11 @@
 // The numbers on the overview: what needs attention, the four stat cards, spending by month, each group's
 // use of its allowance and the next reset.
 
-import type { Group, Shop } from '@prisma/client';
+import { Prisma, type Group, type Shop } from '@prisma/client';
 import prisma from '../db.server';
 import { formatLocalDate, periodLabel, type Period } from '../../shared/periods';
 import { balanceTotal, isLowBalance, netSpent } from '../lib/allowance';
-import { daysUntil, localDateAt, periodWindowAt, type PeriodWindow } from '../lib/time-zones';
+import { daysUntil, localDateAt, periodWindowAt, startOfLocalDay, type PeriodWindow } from '../lib/time-zones';
 import { balancesFor, needsSettling } from './allowances.server';
 import { GROUP_ORDER } from './membership.server';
 import { ruleCollectionTitles } from '../lib/rule-collections';
@@ -93,6 +93,15 @@ export async function groupUsage(shop: Shop, now = new Date()): Promise<GroupUsa
   });
 }
 
+interface Month {
+  year: number;
+  month: number;
+}
+
+function nextMonth({ year, month }: Month): Month {
+  return month === 12 ? { year: year + 1, month: 1 } : { year, month: month + 1 };
+}
+
 export interface MonthBar {
   label: string;
   /** Net spending per allowance group, in group order. */
@@ -108,7 +117,7 @@ export async function spendingByMonth(
 ) {
   const tracked = groups.filter((group) => group.allowanceCents !== null);
   const today = localDateAt(now, shop.timezone);
-  const months: { year: number; month: number }[] = [];
+  const months: Month[] = [];
   if (window.period === 'QUARTER' || window.period === 'YEAR' || window.period === 'MONTH') {
     const [year, month] = window.startDate.split('-').map(Number) as [number, number];
     const count = window.period === 'QUARTER' ? 3 : window.period === 'YEAR' ? 12 : 1;
@@ -122,29 +131,36 @@ export async function spendingByMonth(
       months.push({ year: Math.floor(at / 12), month: (at % 12) + 1 });
     }
   }
-  const entries = await prisma.ledgerEntry.findMany({
-    where: {
-      shopDomain: shop.domain,
-      kind: { in: ['SPEND', 'REFUND'] },
-      employee: { status: 'ACTIVE', groupId: { in: tracked.map((group) => group.id) } },
-    },
-    select: { kind: true, amountCents: true, orderId: true, createdAt: true, employee: { select: { groupId: true } } },
-  });
-  // A cancelled order comes off the month it was placed in.
-  const placed = new Map<string, Date>();
-  for (const entry of entries) if (entry.kind === 'SPEND' && entry.orderId) placed.set(entry.orderId, entry.createdAt);
   const bars: MonthBar[] = months.map(({ month }) => ({
     label: MONTHS[month - 1] ?? '',
     values: tracked.map((group) => ({ groupId: group.id, cents: 0 })),
   }));
-  for (const entry of entries) {
-    const when =
-      entry.kind === 'REFUND' && entry.orderId ? (placed.get(entry.orderId) ?? entry.createdAt) : entry.createdAt;
-    const date = localDateAt(when, shop.timezone);
-    const index = months.findIndex((item) => item.year === date.year && item.month === date.month);
-    if (index < 0) continue;
-    const value = bars[index]?.values.find((item) => item.groupId === entry.employee.groupId);
-    if (value && !(entry.kind === 'REFUND' && !shop.countRefunds)) value.cents += -entry.amountCents;
+  if (tracked.length === 0) return bars;
+
+  // Month n is [edges[n], edges[n + 1]); createdAt is stored as UTC without a zone, so the edges are too.
+  const edges = [...months, nextMonth(months[months.length - 1] ?? today)].map((item) =>
+    startOfLocalDay({ year: item.year, month: item.month, day: 1 }, shop.timezone).toISOString(),
+  );
+  const buckets = Prisma.sql`ARRAY[${Prisma.join(edges)}]::timestamp[]`;
+  const groupIds = Prisma.join(tracked.map((group) => group.id));
+  // Summed by the database, so the cost does not grow with the store's whole order history. A refund or
+  // cancellation comes off the month its order was placed in (and only when the store counts refunds).
+  const rows = await prisma.$queryRaw<{ groupId: string; bucket: number; cents: bigint }[]>`
+    SELECT e."groupId", width_bucket(s."createdAt", ${buckets}) AS bucket,
+           SUM(-s."amountCents" - COALESCE(back.cents, 0) * ${shop.countRefunds ? 1 : 0})::bigint AS cents
+    FROM "LedgerEntry" s
+    JOIN "Employee" e ON e.id = s."employeeId"
+    LEFT JOIN LATERAL (
+      SELECT SUM(r."amountCents") AS cents FROM "LedgerEntry" r
+      WHERE r."shopDomain" = s."shopDomain" AND r."orderId" = s."orderId" AND r.kind = 'REFUND'
+    ) back ON true
+    WHERE s."shopDomain" = ${shop.domain} AND s.kind = 'SPEND' AND e.status = 'ACTIVE'
+      AND e."groupId" IN (${groupIds})
+      AND s."createdAt" >= ${edges[0]}::timestamp AND s."createdAt" < ${edges[edges.length - 1]}::timestamp
+    GROUP BY 1, 2`;
+  for (const row of rows) {
+    const value = bars[row.bucket - 1]?.values.find((item) => item.groupId === row.groupId);
+    if (value) value.cents += Number(row.cents);
   }
   return bars;
 }

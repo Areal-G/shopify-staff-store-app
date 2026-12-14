@@ -243,6 +243,7 @@ model LedgerEntry {
 
   @@unique([shopDomain, idempotencyKey])
   @@index([employeeId, periodKey])
+  @@index([shopDomain, orderId])
 }
 
 model AuditEvent {
