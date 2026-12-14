@@ -118,12 +118,16 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     ).map((item) => [item.customerTag, item.name]),
   );
   const tag = group?.customerTag ?? values.customerTag;
+  // Rules open to anyone in a group count too: the storefront lists them as unlocked for these people.
   const locked = rules
-    .filter((rule) => !rule.anyGroup && rule.allowedTags.includes(tag))
+    .filter((rule) => rule.anyGroup || rule.allowedTags.includes(tag))
     .map((rule) => ({
       id: rule.id,
       titles: ruleCollectionTitles(rule.collections),
-      with: rule.allowedTags.filter((other) => other !== tag).map((other) => groupNames.get(other) ?? other),
+      anyGroup: rule.anyGroup,
+      with: rule.anyGroup
+        ? []
+        : rule.allowedTags.filter((other) => other !== tag).map((other) => groupNames.get(other) ?? other),
     }));
 
   let usage: { spentCents: number; totalCents: number; low: number; over: number } | null = null;
@@ -562,7 +566,7 @@ export default function GroupPage() {
             <div>
               <h2 className="h2">What they can buy</h2>
               <p className="mut" style={{ marginTop: 2 }}>
-                Collections locked to this group by access rules.
+                Collections access rules open to this group.
               </p>
             </div>
             <div className="inline g8">
@@ -614,8 +618,16 @@ export default function GroupPage() {
               {loaded.locked.map((rule) => (
                 <span key={rule.id}>
                   {' '}
-                  Only {rule.with.length ? <>they and {joinList(rule.with)}</> : 'they'} can buy{' '}
-                  <strong>{joinList(rule.titles)}</strong>.
+                  {rule.anyGroup ? (
+                    <>
+                      Anyone in a group can buy <strong>{joinList(rule.titles)}</strong>.
+                    </>
+                  ) : (
+                    <>
+                      Only {rule.with.length ? <>they and {joinList(rule.with)}</> : 'they'} can buy{' '}
+                      <strong>{joinList(rule.titles)}</strong>.
+                    </>
+                  )}
                 </span>
               ))}
             </p>
