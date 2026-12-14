@@ -41,7 +41,7 @@ export function PeriodsCard({
           defaultValue={String(((quarterStartMonth - 1) % 3) + 1)}
         />
       </SettingRow>
-      <SettingRow title="Count refunds" hint="A cancelled order gives its money back to the allowance.">
+      <SettingRow title="Count refunds" hint="A cancelled or refunded order gives its money back to the allowance.">
         <Switch name="countRefunds" label="Count refunds" defaultChecked={countRefunds} />
       </SettingRow>
     </Card>

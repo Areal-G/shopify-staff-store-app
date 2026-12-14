@@ -66,9 +66,7 @@ export async function saveSettings(
     changed.push(`quarters start in ${MONTHS[input.quarterStartMonth - 1] ?? ''}`);
   }
   if (input.countRefunds !== shop.countRefunds) {
-    changed.push(
-      input.countRefunds ? 'cancelled orders give money back' : 'cancelled orders no longer give money back',
-    );
+    changed.push(input.countRefunds ? 'refunds give money back' : 'refunds no longer give money back');
   }
   if (input.lowBalanceEmail !== shop.lowBalanceEmail)
     changed.push(`low-balance email ${input.lowBalanceEmail ? 'on' : 'off'}`);

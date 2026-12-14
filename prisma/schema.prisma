@@ -53,7 +53,7 @@ model Shop {
   checkoutMessages  Json?
   /// First month (1-12) of the first quarter, for stores whose financial year does not start in January.
   quarterStartMonth Int             @default(1)
-  /// A cancelled order gives its money back to the allowance.
+  /// A cancelled or refunded order (or part of one) gives its money back to the allowance.
   countRefunds      Boolean         @default(true)
   lowBalanceEmail   Boolean         @default(true)
   newPeriodEmail    Boolean         @default(false)

@@ -11,7 +11,8 @@ include_config_on_deploy = true
 
 [access_scopes]
 # customers: tags, the allowance metafield and creating staff customers from an import
-# orders: orders/create and orders/cancelled for spend tracking
+# orders: orders/create, orders/cancelled and refunds/create for spend tracking, checkouts/update for
+#   what checkout stopped
 # products: collection names for access rules
 # themes: Settings checks that the theme shows the "My staff allowance" block
 # validations: the checkout validation that runs the Function, and its metafields
@@ -51,6 +52,11 @@ api_version = "2026-10"
   [[webhooks.subscriptions]]
   topics = ["checkouts/update"]
   uri = "/webhooks/checkouts/update"
+
+  # A refund of part of an order gives that part back to the allowance (when the store counts refunds).
+  [[webhooks.subscriptions]]
+  topics = ["refunds/create"]
+  uri = "/webhooks/refunds/create"
 
   # customers/create too: a customer can be created already carrying a group tag.
   [[webhooks.subscriptions]]

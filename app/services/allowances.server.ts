@@ -10,6 +10,7 @@ import { AdminApiError, type AdminClient } from './admin-client.server';
 import { creditStoreCredit, debitStoreCredit, setJsonMetafields } from './admin-operations.server';
 import { audit } from './audit.server';
 import { personName, plural } from '../lib/format';
+import { CANCEL_PREFIX } from '../lib/ledger-keys';
 
 export function currentWindow(
   shop: Pick<Shop, 'timezone' | 'quarterStartMonth'>,
@@ -44,16 +45,25 @@ export async function balancesFor(
   }
   if (windows.size === 0) return new Map();
 
-  const rows = await prisma.ledgerEntry.groupBy({
-    by: ['employeeId', 'periodKey', 'kind', 'storeCreditStatus'],
-    where: {
-      shopDomain: shop.domain,
-      employeeId: { in: [...windows.keys()] },
-      periodKey: { in: [...new Set([...windows.values()].map((window) => window.key))] },
-    },
-    _sum: { amountCents: true },
-    _count: { _all: true },
-  });
+  const where = {
+    shopDomain: shop.domain,
+    employeeId: { in: [...windows.keys()] },
+    periodKey: { in: [...new Set([...windows.values()].map((window) => window.key))] },
+  };
+  const [rows, cancellations] = await Promise.all([
+    prisma.ledgerEntry.groupBy({
+      by: ['employeeId', 'periodKey', 'kind', 'storeCreditStatus'],
+      where,
+      _sum: { amountCents: true },
+      _count: { _all: true },
+    }),
+    // A cancelled order no longer counts as an order; a partly refunded one still does.
+    prisma.ledgerEntry.groupBy({
+      by: ['employeeId', 'periodKey'],
+      where: { ...where, kind: 'REFUND', idempotencyKey: { startsWith: CANCEL_PREFIX } },
+      _count: { _all: true },
+    }),
+  ]);
 
   const balances = new Map<string, EmployeeBalance>();
   for (const employee of employees) {
@@ -71,7 +81,12 @@ export async function balancesFor(
       periodKey: window.key,
       window,
       summary: summarizeAllowance(employee.group.allowanceCents, entries, { countRefunds: shop.countRefunds }),
-      orders: Math.max(0, count('SPEND') - count('REFUND')),
+      orders: Math.max(
+        0,
+        count('SPEND') -
+          (cancellations.find((row) => row.employeeId === employee.id && row.periodKey === window.key)?._count._all ??
+            0),
+      ),
     });
   }
   return balances;

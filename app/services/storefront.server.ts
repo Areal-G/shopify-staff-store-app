@@ -6,6 +6,7 @@ import prisma from '../db.server';
 import { findProblems } from '../../extensions/staff-store-validation/src/engine';
 import { balanceTone, balanceTotal, netSpent, type AllowanceSummary } from '../lib/allowance';
 import { date, money, plural } from '../lib/format';
+import { isCancellation } from '../lib/ledger-keys';
 import { ruleCollectionTitles } from '../lib/rule-collections';
 import type { Period } from '../../shared/periods';
 import { balanceFor } from './allowances.server';
@@ -39,7 +40,12 @@ export async function storefrontAllowance(
   const [balance, entries, unlocked] = await Promise.all([
     balanceFor(shop, employee, now),
     prisma.ledgerEntry.findMany({
-      where: { shopDomain: shop.domain, employeeId: employee.id },
+      where: {
+        shopDomain: shop.domain,
+        employeeId: employee.id,
+        // Refunds the store does not count gave nothing back, so they are not listed as money added.
+        ...(shop.countRefunds ? {} : { kind: { not: 'REFUND' } }),
+      },
       orderBy: { createdAt: 'desc' },
       take: HISTORY_LINES,
     }),
@@ -128,7 +134,7 @@ function historyTitle(entry: LedgerEntry, shop: Shop): string {
     case 'SPEND':
       return entry.orderName ? `Order ${entry.orderName}` : 'Order';
     case 'REFUND':
-      return entry.orderName ? `Order ${entry.orderName} cancelled` : 'Order cancelled';
+      return `${entry.orderName ? `Order ${entry.orderName}` : 'Order'} ${isCancellation(entry) ? 'cancelled' : 'refunded'}`;
     case 'TOP_UP':
       return shop.name ? `Top-up from ${shop.name}` : 'Top-up';
     case 'CREDIT_ISSUED':

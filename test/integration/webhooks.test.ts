@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { action as ordersCreate } from '../../app/routes/webhooks.orders.create';
 import { action as ordersCancelled } from '../../app/routes/webhooks.orders.cancelled';
+import { action as refundsCreate } from '../../app/routes/webhooks.refunds.create';
 import { action as customersUpdate } from '../../app/routes/webhooks.customers.update';
 import { action as appUninstalled } from '../../app/routes/webhooks.app.uninstalled';
 import { action as customersCreate } from '../../app/routes/webhooks.customers.create';
@@ -244,6 +245,54 @@ describe('orders/cancelled', () => {
   it('ignores a cancellation for an order it never counted', async () => {
     await deliver(ordersCancelled, { topic: 'orders/cancelled', shop: SHOP, payload: order(2002, '10.00') });
     expect(await prisma.ledgerEntry.count()).toBe(0);
+  });
+});
+
+describe('refunds/create', () => {
+  let ctx: Awaited<ReturnType<typeof seed>>;
+  beforeEach(async () => {
+    ctx = await seed();
+    await prisma.group.update({ where: { id: ctx.staff.id }, data: { maxOrdersPerPeriod: 3 } });
+    await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: order(3001, '120.00') });
+  });
+
+  const refund = (id: number, amount: string) => ({
+    topic: 'refunds/create',
+    shop: SHOP,
+    payload: {
+      id,
+      order_id: 3001,
+      refund_line_items: [{ subtotal: amount, subtotal_set: { shop_money: { amount, currency_code: 'USD' } } }],
+    },
+  });
+  const snapshot = () => readAllowanceSnapshot(fake.metafield(ANA, 'allowance'));
+
+  it('gives a returned item back to the allowance once; the order still counts', async () => {
+    await deliver(refundsCreate, refund(1, '30.00'));
+    await deliver(refundsCreate, refund(1, '30.00'));
+    expect(snapshot()).toMatchObject({ remainingCents: 41000, orders: 1 });
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'order.refunded' } })).toMatchObject({
+      summary: 'Order #3001 partly refunded: $30.00 back to ana.silva@fernhill.example',
+    });
+  });
+
+  it('never gives back more than the order took, whichever of refund and cancellation comes first', async () => {
+    await deliver(refundsCreate, refund(1, '30.00'));
+    await deliver(ordersCancelled, { topic: 'orders/cancelled', shop: SHOP, payload: order(3001, '120.00') });
+    await deliver(refundsCreate, refund(2, '90.00'));
+    const back = await prisma.ledgerEntry.findMany({ where: { kind: 'REFUND' }, orderBy: { createdAt: 'asc' } });
+    expect(back.map((entry) => entry.amountCents)).toEqual([3000, 9000]);
+    expect(snapshot()).toMatchObject({ remainingCents: 50000, orders: 0 });
+  });
+
+  it('records refunds but gives nothing back when the store does not count them', async () => {
+    await prisma.shop.update({ where: { domain: SHOP }, data: { countRefunds: false } });
+    await deliver(refundsCreate, refund(1, '30.00'));
+    await deliver(ordersCancelled, { topic: 'orders/cancelled', shop: SHOP, payload: order(3001, '120.00') });
+    expect(snapshot()).toMatchObject({ remainingCents: 38000, orders: 0 });
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'order.refunded' } })).toMatchObject({
+      summary: expect.stringMatching(/\(not given back: refunds are not counted\)$/),
+    });
   });
 });
 

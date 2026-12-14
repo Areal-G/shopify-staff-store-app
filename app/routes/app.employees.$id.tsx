@@ -17,6 +17,7 @@ import {
   resolveUnknownStoreCredit,
   undoManualEntry,
 } from '../services/allowances.server';
+import { isCancellation } from '../lib/ledger-keys';
 import { requireAdmin } from '../services/context.server';
 import { getEmployee, removeAccess } from '../services/employees.server';
 
@@ -31,14 +32,29 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const summary = balance?.summary ?? null;
   const currentKey = balance?.periodKey ?? null;
   const undone = new Set(ledger.filter((entry) => entry.reversesId).map((entry) => entry.reversesId as string));
-  const cancelled = new Set(ledger.filter((entry) => entry.kind === 'REFUND').map((entry) => entry.orderId));
   const now = new Date();
+  // What refunds and cancellations gave back per order; nothing when the store does not count them.
+  const givenBack = new Map<string, number>();
+  if (shop.countRefunds) {
+    for (const entry of ledger) {
+      if (entry.kind === 'REFUND' && entry.orderId) {
+        givenBack.set(entry.orderId, (givenBack.get(entry.orderId) ?? 0) + entry.amountCents);
+      }
+    }
+  }
 
-  // This period's orders that still count, oldest first, for the split bar.
+  // This period's orders, net of what came back, oldest first, for the split bar.
   const orders = ledger
-    .filter((entry) => entry.kind === 'SPEND' && entry.periodKey === currentKey && !cancelled.has(entry.orderId))
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-    .map((entry) => ({ id: entry.id, name: entry.orderName ?? '', cents: -entry.amountCents }));
+    .filter((entry) => entry.kind === 'SPEND' && entry.periodKey === currentKey)
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.orderName ?? '',
+      cents: -entry.amountCents - (entry.orderId ? (givenBack.get(entry.orderId) ?? 0) : 0),
+      at: entry.createdAt.getTime(),
+    }))
+    .filter((order) => order.cents > 0)
+    .sort((a, b) => a.at - b.at)
+    .map(({ id, name, cents }) => ({ id, name, cents }));
 
   const history = ledger.map((entry) => {
     const who = actorLabel(entry.actor);
@@ -57,8 +73,9 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       case 'REFUND':
         kind = 'order';
         icon = 'undo';
-        title = entry.orderName ? `Order ${entry.orderName} cancelled` : 'Order cancelled';
-        sub = `${shortDate(entry.createdAt, shop.timezone)} · money back to the allowance`;
+        title = `${entry.orderName ? `Order ${entry.orderName}` : 'Order'} ${isCancellation(entry) ? 'cancelled' : 'partly refunded'}`;
+        sub = `${shortDate(entry.createdAt, shop.timezone)} · ${shop.countRefunds ? 'money back to the allowance' : 'not given back (refunds are not counted)'}`;
+        if (!shop.countRefunds) tone = 'plain';
         break;
       case 'TOP_UP':
         kind = 'topup';

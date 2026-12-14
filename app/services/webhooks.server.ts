@@ -17,6 +17,7 @@ import { audit } from './audit.server';
 import { bumpConfigVersion, pushFunctionConfigQuietly } from './sync.server';
 import { isValidTimeZone } from '../lib/time-zones';
 import { GROUP_ORDER, groupForTags, reassignEmployees, redactedCustomerMarker } from './membership.server';
+import { cancelKey, refundKey, spendKey } from '../lib/ledger-keys';
 import { breachPhrase, checkPaidCart, type PayloadLine } from './rule-check.server';
 import { currentMode } from './settings.server';
 
@@ -166,7 +167,7 @@ export async function handleOrderCreated(
         itemCount: orderItemCount(payload),
         note: sameCurrency ? null : `Paid in ${subtotal.currency}: counted as an order, not against the allowance`,
         actor: `webhook:${delivery.topic}`,
-        idempotencyKey: `spend:${order}`,
+        idempotencyKey: spendKey(order),
         createdAt: Number.isNaN(placedAt.getTime()) ? undefined : placedAt,
       },
     });
@@ -362,6 +363,62 @@ export async function handleCheckoutUpdated(
   return 'processed';
 }
 
+/**
+ * Gives money back to the period the order was placed in, never more than the order took: a cancellation
+ * with a refund sends both orders/cancelled and refunds/create, in either order. The order's spend row is
+ * locked while the amount is worked out, so two of them at once cannot both give the same money back.
+ */
+async function giveBack(
+  tx: Tx,
+  shop: Shop,
+  delivery: Delivery,
+  order: string,
+  wanted: number | 'rest',
+  key: string,
+  summary: (amount: string, who: string, orderName: string) => string,
+): Promise<string | null> {
+  const spend = await tx.ledgerEntry.findUnique({
+    where: { shopDomain_idempotencyKey: { shopDomain: shop.domain, idempotencyKey: spendKey(order) } },
+    include: { employee: true },
+  });
+  if (!spend) return null;
+  await tx.$queryRaw`SELECT id FROM "LedgerEntry" WHERE id = ${spend.id} FOR UPDATE`;
+  const given = await tx.ledgerEntry.aggregate({
+    where: { shopDomain: shop.domain, orderId: order, kind: 'REFUND' },
+    _sum: { amountCents: true },
+  });
+  const left = -spend.amountCents - (given._sum.amountCents ?? 0);
+  const amount = Math.max(0, Math.min(left, wanted === 'rest' ? left : wanted));
+  // A refund with nothing left to give back changes nothing; a cancellation is still recorded (the order
+  // no longer counts toward the orders limit).
+  if (amount === 0 && wanted !== 'rest') return null;
+  await tx.ledgerEntry.create({
+    data: {
+      shopDomain: shop.domain,
+      employeeId: spend.employeeId,
+      periodKey: spend.periodKey,
+      kind: 'REFUND',
+      amountCents: amount,
+      currency: spend.currency,
+      orderId: order,
+      orderName: spend.orderName,
+      actor: `webhook:${delivery.topic}`,
+      idempotencyKey: key,
+    },
+  });
+  const counted = shop.countRefunds ? '' : ' (not given back: refunds are not counted)';
+  await audit(tx, shop.domain, {
+    actor: `webhook:${delivery.topic}`,
+    action: wanted === 'rest' ? 'order.cancelled' : 'order.refunded',
+    subjectType: 'employee',
+    subjectId: spend.employeeId,
+    summary:
+      summary(formatMinorPlain(amount, spend.currency), personName(spend.employee), spend.orderName ?? order) + counted,
+    detail: { orderId: order, amountCents: amount, periodKey: spend.periodKey },
+  });
+  return spend.employeeId;
+}
+
 export async function handleOrderCancelled(
   delivery: Delivery,
   payload: OrderPayload,
@@ -373,36 +430,66 @@ export async function handleOrderCancelled(
     touched.shop = shop;
     const order = orderGid(payload);
     if (!shop || !order) return 'ignored';
-    const spend = await tx.ledgerEntry.findUnique({
-      where: { shopDomain_idempotencyKey: { shopDomain: shop.domain, idempotencyKey: `spend:${order}` } },
-      include: { employee: true },
-    });
-    if (!spend) return 'ignored';
-    // Gives the amount back to the period the order was placed in.
-    await tx.ledgerEntry.create({
-      data: {
-        shopDomain: shop.domain,
-        employeeId: spend.employeeId,
-        periodKey: spend.periodKey,
-        kind: 'REFUND',
-        amountCents: -spend.amountCents,
-        currency: spend.currency,
-        orderId: order,
-        orderName: spend.orderName,
-        actor: `webhook:${delivery.topic}`,
-        idempotencyKey: `refund:${order}`,
-      },
-    });
-    await audit(tx, shop.domain, {
-      actor: `webhook:${delivery.topic}`,
-      action: 'order.cancelled',
-      subjectType: 'employee',
-      subjectId: spend.employeeId,
-      summary: `Order ${spend.orderName ?? order} cancelled: ${formatMinorPlain(-spend.amountCents, spend.currency)} back to ${personName(spend.employee)}`,
-      detail: { orderId: order, amountCents: -spend.amountCents, periodKey: spend.periodKey },
-    });
-    touched.employeeId = spend.employeeId;
-    return 'processed';
+    touched.employeeId = await giveBack(
+      tx,
+      shop,
+      delivery,
+      order,
+      'rest',
+      cancelKey(order),
+      (amount, who, name) => `Order ${name} cancelled: ${amount} back to ${who}`,
+    );
+    return touched.employeeId ? 'processed' : 'ignored';
+  });
+  if (touched.shop && touched.employeeId) await pushSnapshotsQuietly(touched.shop, admin, { id: touched.employeeId });
+  return outcome;
+}
+
+// refunds/create
+
+export interface RefundPayload {
+  id?: number | string;
+  order_id?: number | string;
+  refund_line_items?: {
+    subtotal?: string;
+    subtotal_set?: { shop_money?: { amount?: string; currency_code?: string } };
+  }[];
+}
+
+/**
+ * refunds/create: a refund of part of an order (a returned item) gives that part back to the allowance,
+ * when the store counts refunds. Only the items' subtotal counts, matching what the order took.
+ */
+export async function handleRefundCreated(
+  delivery: Delivery,
+  payload: RefundPayload,
+  admin: AdminClient | null,
+): Promise<WebhookOutcome> {
+  const touched = { shop: null as Shop | null, employeeId: null as string | null };
+  const outcome = await processOnce(delivery, async (tx) => {
+    const shop = await shopRow(tx, delivery.shop);
+    touched.shop = shop;
+    const order = orderGid({ id: payload.order_id });
+    if (!shop || !order || payload.id === undefined) return 'ignored';
+    let cents = 0;
+    for (const line of payload.refund_line_items ?? []) {
+      const money = line.subtotal_set?.shop_money;
+      if (money?.currency_code && money.currency_code !== shop.currency) return 'ignored';
+      const value = decimalToMinor(money?.amount ?? line.subtotal ?? '0', shop.currency);
+      if (value === null) return 'ignored';
+      cents += value;
+    }
+    if (cents <= 0) return 'ignored';
+    touched.employeeId = await giveBack(
+      tx,
+      shop,
+      delivery,
+      order,
+      cents,
+      refundKey(order, String(payload.id)),
+      (amount, who, name) => `Order ${name} partly refunded: ${amount} back to ${who}`,
+    );
+    return touched.employeeId ? 'processed' : 'ignored';
   });
   if (touched.shop && touched.employeeId) await pushSnapshotsQuietly(touched.shop, admin, { id: touched.employeeId });
   return outcome;
