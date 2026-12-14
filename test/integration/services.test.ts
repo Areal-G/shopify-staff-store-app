@@ -19,7 +19,7 @@ import { disableCheckoutRules, enableCheckoutRules, pushFunctionConfig } from '.
 import { ACTOR, freshShop, prisma } from '../support/db';
 
 const ANA = 'gid://shopify/Customer/7001';
-const BEN = 'gid://shopify/Customer/7002';
+const BEN = 'gid://shopify/Customer/7009';
 const NOW = new Date('2026-12-12T12:00:00Z');
 
 let fake: FakeAdminApi;
@@ -64,7 +64,7 @@ describe('groups and access rules', () => {
     const group = await createGroup({ maxQuantityPerProduct: '3', maxOrderValue: '300' });
     expect(group).toMatchObject({ allowanceCents: 50000, maxQuantityPerProduct: 3, maxOrderValueCents: 30000 });
     expect(await prisma.auditEvent.findFirst({ where: { action: 'group.created' } })).toMatchObject({
-      summary: 'Created group Staff for customers tagged "staff" ($500.00 per quarter)',
+      summary: 'Created group Staff for customers tagged "staff" ($500.00 a quarter)',
     });
     const config = fake.metafield(shop.validationId ?? '', 'config');
     expect(config).toMatchObject({ groups: [{ tag: 'staff', allowanceCents: 50000, maxOrderValueCents: 30000 }] });
@@ -113,7 +113,7 @@ describe('groups and access rules', () => {
       form({
         name: 'Uniforms',
         collectionIds: 'gid://shopify/Collection/4101',
-        allowedTags: 'Staff, staff',
+        allowedTagsText: 'Staff, staff',
         enabled: 'on',
       }),
       collections,
@@ -126,7 +126,7 @@ describe('groups and access rules', () => {
       customerTags: ['staff'],
     });
     expect(await prisma.auditEvent.findFirst({ where: { action: 'rule.created' } })).toMatchObject({
-      summary: 'Created access rule Uniforms: Staff Uniforms only for staff',
+      summary: 'Created access rule Staff Uniforms only for staff',
     });
   });
 
@@ -142,11 +142,11 @@ describe('groups and access rules', () => {
     const tagged = await freshShop({ keepTags: true });
     ({ fake, admin, shop } = tagged);
     await createGroup();
-    // The demo shop has 12 customers tagged staff.
-    expect(await prisma.employee.count({ where: { status: 'ACTIVE' } })).toBe(12);
+    // The demo shop has 8 customers tagged staff.
+    expect(await prisma.employee.count({ where: { status: 'ACTIVE' } })).toBe(8);
     expect(fake.metafield(ANA, 'allowance')).toMatchObject({ groupTag: 'staff', remainingCents: 50000 });
     expect(await prisma.auditEvent.findFirst({ where: { action: 'group.customers_found' } })).toMatchObject({
-      summary: 'Found 12 Shopify customers already tagged "staff"; 12 added as employees',
+      summary: 'Found 8 Shopify customers already tagged "staff"; 8 added as employees',
     });
   });
 
