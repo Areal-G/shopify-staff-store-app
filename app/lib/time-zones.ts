@@ -37,10 +37,6 @@ export function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
-export function timeZoneNames(): string[] {
-  return Intl.supportedValuesOf('timeZone');
-}
-
 /** The shop-local calendar date at an instant. */
 export function localDateAt(instant: Date, timeZone: string): LocalDate {
   const parts = formatterFor(timeZone).formatToParts(instant);

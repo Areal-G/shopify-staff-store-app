@@ -16,47 +16,6 @@ import { tagsForGroup } from './membership.server';
 import { readImportChanges, unchangedSince, type ImportChange } from '../lib/import-changes';
 import { personName, plural } from '../lib/format';
 
-export const EMPLOYEE_PAGE_SIZE = 25;
-
-export async function listEmployees(
-  shop: Shop,
-  options: { search?: string | null; groupId?: string | null; page?: number } = {},
-) {
-  const search = options.search?.trim();
-  const where: Prisma.EmployeeWhereInput = {
-    shopDomain: shop.domain,
-    status: { not: 'REDACTED' },
-    ...(options.groupId ? { groupId: options.groupId } : {}),
-    ...(search
-      ? {
-          OR: [
-            { email: { contains: search, mode: 'insensitive' } },
-            { firstName: { contains: search, mode: 'insensitive' } },
-            { lastName: { contains: search, mode: 'insensitive' } },
-          ],
-        }
-      : {}),
-  };
-  const page = Math.max(1, options.page ?? 1);
-  const [total, employees] = await Promise.all([
-    prisma.employee.count({ where }),
-    prisma.employee.findMany({
-      where,
-      include: { group: true },
-      orderBy: [{ status: 'asc' }, { lastName: 'asc' }, { email: 'asc' }],
-      skip: (page - 1) * EMPLOYEE_PAGE_SIZE,
-      take: EMPLOYEE_PAGE_SIZE,
-    }),
-  ]);
-  const balances = await balancesFor(shop, employees);
-  return {
-    total,
-    page,
-    pages: Math.max(1, Math.ceil(total / EMPLOYEE_PAGE_SIZE)),
-    employees: employees.map((employee) => ({ ...employee, balance: balances.get(employee.id) ?? null })),
-  };
-}
-
 export async function getEmployee(shop: Shop, id: string) {
   const employee = await prisma.employee.findFirst({
     where: { id, shopDomain: shop.domain },

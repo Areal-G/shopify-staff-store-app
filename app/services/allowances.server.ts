@@ -561,11 +561,3 @@ export async function resolveUnknownStoreCredit(
   if (settled) await pushSnapshotsQuietly(shop, admin, { id: entry.employeeId });
   return settled;
 }
-
-export const LEDGER_KIND_LABEL: Record<LedgerKind, string> = {
-  CREDIT_ISSUED: 'Store credit issued',
-  TOP_UP: 'Top-up',
-  SPEND: 'Order',
-  REFUND: 'Order cancelled',
-  ADJUSTMENT: 'Adjustment',
-};

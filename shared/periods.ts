@@ -148,27 +148,6 @@ export function periodLabel(key: string, period: Period): string {
   }
 }
 
-/** The period a stored key belongs to, whatever it is: "2026-Q4", "2026-11-Q", "2026-12", "2026" or "all". */
-export function periodOfKey(key: string): Period {
-  if (key === NEVER_KEY) return 'NEVER';
-  if (/-Q\d?$/.test(key)) return 'QUARTER';
-  if (/-\d{2}$/.test(key)) return 'MONTH';
-  return 'YEAR';
-}
-
-/** The label for a stored period key whatever its period: "2026-Q4" -> "Q4 2026", "2026-12" -> "Dec 2026". */
-export function periodKeyLabel(key: string): string {
-  return periodLabel(key, periodOfKey(key));
-}
-
-/** For sentences: "your quarterly allowance". */
-export const PERIOD_NOUN: Record<Period, string> = {
-  MONTH: 'monthly',
-  QUARTER: 'quarterly',
-  YEAR: 'yearly',
-  NEVER: 'staff',
-};
-
 /** For sentences: "$500 a quarter". */
 export const PERIOD_UNIT: Record<Period, string> = {
   MONTH: 'a month',

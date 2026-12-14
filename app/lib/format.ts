@@ -1,7 +1,6 @@
 // Formatting for the admin pages. Dates show in the shop's time zone, since that is where periods start.
 
 import { formatMinorPlain } from '../../shared/money';
-import { periodLabel, type Period } from '../../shared/periods';
 
 export const money = formatMinorPlain;
 
@@ -15,24 +14,6 @@ export function dateTime(value: Date | string, timeZone: string): string {
 
 export function date(value: Date | string, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', { timeZone, dateStyle: 'medium' }).format(new Date(value));
-}
-
-export function period(key: string, value: Period): string {
-  return periodLabel(key, value);
-}
-
-export const PERIOD_LABEL: Record<Period, string> = {
-  MONTH: 'Month',
-  QUARTER: 'Quarter',
-  YEAR: 'Year',
-  NEVER: 'Never',
-};
-
-export function allowanceLabel(allowanceCents: number | null, value: Period, currency: string): string {
-  if (allowanceCents === null) return 'No allowance';
-  return value === 'NEVER'
-    ? `${money(allowanceCents, currency)} in total`
-    : `${money(allowanceCents, currency)} / ${value.toLowerCase()}`;
 }
 
 export function personName(person: {
@@ -136,9 +117,3 @@ export function dayAndTime(value: Date | string, timeZone: string, now = new Dat
   if (day(at) === day(new Date(now.getTime() - 86_400_000))) return `Yesterday, ${time(at, timeZone)}`;
   return shortDateTime(at, timeZone);
 }
-
-export const ENFORCEMENT_LABEL = {
-  BLOCK: 'Checkout rules on',
-  WARN: 'Warn only',
-  OFF: 'Checkout rules off',
-} as const;
