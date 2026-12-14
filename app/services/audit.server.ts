@@ -96,11 +96,15 @@ export async function auditActors(shopDomain: string): Promise<string[]> {
   return rows.map((row) => row.actor).sort();
 }
 
-/** Every matching event (up to 20,000) for the CSV export. */
+/** The most events one CSV export holds. */
+export const AUDIT_EXPORT_LIMIT = 20_000;
+
+/** The newest matching events for the CSV export, and whether older ones were left out. */
 export async function auditEventsForExport(shopDomain: string, options: AuditFilters = {}) {
-  return prisma.auditEvent.findMany({
+  const events = await prisma.auditEvent.findMany({
     where: auditWhere(shopDomain, { ...options, before: null }),
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 20_000,
+    take: AUDIT_EXPORT_LIMIT + 1,
   });
+  return { events: events.slice(0, AUDIT_EXPORT_LIMIT), truncated: events.length > AUDIT_EXPORT_LIMIT };
 }

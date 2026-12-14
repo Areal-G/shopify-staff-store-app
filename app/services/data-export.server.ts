@@ -14,15 +14,22 @@ export async function exportAllData(shop: Shop, now = new Date()): Promise<Uint8
   const [groups, rules, employees, ledger, events] = await Promise.all([
     prisma.group.findMany({ where, orderBy: { priority: 'asc' } }),
     prisma.accessRule.findMany({ where, orderBy: { createdAt: 'asc' } }),
-    prisma.employee.findMany({ where, include: { group: true }, orderBy: { createdAt: 'asc' }, take: MAX_ROWS }),
+    prisma.employee.findMany({ where, include: { group: true }, orderBy: { createdAt: 'desc' }, take: MAX_ROWS + 1 }),
     prisma.ledgerEntry.findMany({
       where,
       include: { employee: true },
-      orderBy: { createdAt: 'asc' },
-      take: MAX_ROWS,
+      orderBy: { createdAt: 'desc' },
+      take: MAX_ROWS + 1,
     }),
-    prisma.auditEvent.findMany({ where, orderBy: { createdAt: 'asc' }, take: MAX_ROWS }),
+    prisma.auditEvent.findMany({ where, orderBy: { createdAt: 'desc' }, take: MAX_ROWS + 1 }),
   ]);
+  // Past MAX_ROWS a file keeps the newest rows, and README.txt says which files were cut short.
+  const cut = [
+    employees.length > MAX_ROWS ? 'employees.csv' : null,
+    ledger.length > MAX_ROWS ? 'allowance-ledger.csv' : null,
+    events.length > MAX_ROWS ? 'audit-log.csv' : null,
+  ].filter((name): name is string => name !== null);
+  const newest = <T>(rows: T[]): T[] => rows.slice(0, MAX_ROWS).reverse();
   const amount = (cents: number | null) => (cents === null ? '' : minorToDecimal(cents, shop.currency));
 
   return zipFiles(
@@ -75,7 +82,7 @@ export async function exportAllData(shop: Shop, now = new Date()): Promise<Uint8
         name: 'employees.csv',
         content: toCsv(
           ['name', 'email', 'group', 'status', 'customer_id', 'tags', 'added'],
-          employees.map((employee) => [
+          newest(employees).map((employee) => [
             personName(employee),
             employee.email,
             employee.group?.name,
@@ -90,7 +97,7 @@ export async function exportAllData(shop: Shop, now = new Date()): Promise<Uint8
         name: 'allowance-ledger.csv',
         content: toCsv(
           ['time_utc', 'employee', 'period', 'kind', `amount_${shop.currency}`, 'order', 'note', 'by'],
-          ledger.map((entry) => [
+          newest(ledger).map((entry) => [
             entry.createdAt,
             personName(entry.employee),
             entry.periodKey,
@@ -106,9 +113,17 @@ export async function exportAllData(shop: Shop, now = new Date()): Promise<Uint8
         name: 'audit-log.csv',
         content: toCsv(
           ['time_utc', 'who', 'action', 'what_happened'],
-          events.map((event) => [event.createdAt, actorLabel(event.actor), event.action, event.summary]),
+          newest(events).map((event) => [event.createdAt, actorLabel(event.actor), event.action, event.summary]),
         ),
       },
+      ...(cut.length
+        ? [
+            {
+              name: 'README.txt',
+              content: `${cut.join(', ')} hold${cut.length === 1 ? 's' : ''} only the newest ${MAX_ROWS.toLocaleString('en-US')} rows. Older rows are still in the app.\n`,
+            },
+          ]
+        : []),
     ],
     now,
   );

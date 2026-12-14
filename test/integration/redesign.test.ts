@@ -625,6 +625,8 @@ describe('audit log', () => {
     const setup = await listAuditEvents(shop.domain, { category: 'setup' });
     expect(setup.events.map((event) => event.action)).toContain('group.created');
     expect((await listAuditEvents(shop.domain, { actor: 'nobody' })).events).toEqual([]);
-    expect((await auditEventsForExport(shop.domain, { sinceDays: 30 })).length).toBeGreaterThan(2);
+    const exported = await auditEventsForExport(shop.domain, { sinceDays: 30 });
+    expect(exported.truncated).toBe(false);
+    expect(exported.events.length).toBeGreaterThan(2);
   });
 });
