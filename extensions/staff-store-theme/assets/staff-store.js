@@ -220,6 +220,20 @@
     }
   }
 
+  /**
+   * The relative luminance of a computed "rgb(r, g, b)" colour, from 0 (black) to 1 (white).
+   * @param {string} colour
+   */
+  function luminance(colour) {
+    const channels = (colour.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+    if (channels.length < 3) return 0;
+    const [r = 0, g = 0, b = 0] = channels.map((value) => {
+      const c = value / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
   /** @param {HTMLElement} embed */
   async function showPill(embed) {
     const position = embed.dataset.pill;
@@ -229,6 +243,10 @@
     const pill = el('a', `ssa ssa-pill ssa-pill--${position}`, `${answer.balance.left} to spend`);
     pill.href = embed.dataset.account ?? '/account';
     document.body.append(pill);
+    // Dark text on a light accent, white on a dark one, so the amount stays readable in any colour.
+    if (luminance(getComputedStyle(pill).backgroundColor) > 0.4) pill.classList.add('ssa-pill--light');
+    // Keep focused links near the bottom of the page from scrolling under the pill.
+    document.documentElement.style.scrollPaddingBottom = '72px';
   }
 
   /**

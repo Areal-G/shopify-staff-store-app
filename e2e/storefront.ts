@@ -13,13 +13,13 @@ export const HANA = '7004';
 const BAG = { total_price: 16500, currency: 'USD', item_count: 2 };
 
 const ACCOUNT_BLOCK = `<section class="ssa ssa-card" data-staff-allowance data-root="/" data-heading="My staff allowance"
-  data-history="true" style="--ssa-accent: #2f5d4b;" aria-live="polite" hidden></section>`;
+  data-history="true" style="--ssa-accent: #2f5d4b;" hidden></section>`;
 /** The account block as a compact "team store" card on the home page, linking to the staff collection. */
 const TEAM_CARD = `<section class="ssa ssa-card ssa-card--compact" data-staff-allowance data-root="/" data-heading="Team store"
   data-history="false" data-layout="compact" data-link="/collections/staff" data-link-text="Shop the staff collection"
-  style="--ssa-accent: #2f5d4b;" aria-live="polite" hidden></section>`;
+  style="--ssa-accent: #2f5d4b;" hidden></section>`;
 const BAG_BLOCK = `<section class="ssa ssa-bag" data-staff-bag data-root="/" style="--ssa-accent: #2f5d4b;"
-  aria-live="polite" hidden></section>`;
+  hidden></section>`;
 
 function embed(signedIn: boolean): string {
   const pill = signedIn ? 'bottom-left' : '';

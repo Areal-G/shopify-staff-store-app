@@ -128,8 +128,9 @@
   color: var(--ssa-over);
   font-size: 0.9em;
 }
+/* Text in the merchant's colour is darkened, so a light accent still reads on a light page. */
 .ssa-accent-text {
-  color: var(--ssa-accent);
+  color: color-mix(in srgb, var(--ssa-accent) 65%, #000);
   font-size: 0.9em;
 }
 .ssa-perks {
@@ -177,7 +178,7 @@
   white-space: nowrap;
 }
 .ssa-added {
-  color: var(--ssa-accent);
+  color: color-mix(in srgb, var(--ssa-accent) 65%, #000);
 }
 .ssa-note {
   padding: 10px 12px;
@@ -197,6 +198,9 @@
   font-variant-numeric: tabular-nums;
   text-decoration: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.ssa-pill--light {
+  color: #1d2a22;
 }
 .ssa-pill--bottom-left {
   left: 16px;
