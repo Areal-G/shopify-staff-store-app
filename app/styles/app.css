@@ -89,12 +89,33 @@
   background: #8e1f0b;
 }
 @media (max-width: 760px) {
+  .demo-bar {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    height: auto;
+    min-height: 56px;
+    padding: 10px 16px;
+  }
+  .demo-bar__more {
+    display: none;
+  }
   .demo-body {
     grid-template-columns: 1fr;
+    min-height: auto;
   }
+  /* One row of links that scrolls sideways, like the admin's app menu on a phone. */
   .demo-nav {
     flex-direction: row;
-    flex-wrap: wrap;
+    gap: 4px;
+    padding: 8px 12px;
+    overflow-x: auto;
+    white-space: nowrap;
+    border-right: none;
+    border-bottom: 1px solid #e0e0e0;
+    scrollbar-width: none;
+  }
+  .demo-nav__link {
+    flex: none;
   }
 }
 

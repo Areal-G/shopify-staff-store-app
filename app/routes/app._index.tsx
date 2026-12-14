@@ -137,16 +137,23 @@ export default function Overview() {
         </s-section>
       ) : (
         <>
-          <s-grid gridTemplateColumns="repeat(3, 1fr)" gap="base">
-            <Stat
-              label="Active employees"
-              value={data.counts.employees.toLocaleString('en-US')}
-              href="/app/employees"
-              link="See employees"
-            />
-            <Stat label="Groups" value={String(data.counts.groups)} href="/app/groups" link="See groups" />
-            <Stat label="Access rules on" value={String(data.counts.rules)} href="/app/rules" link="See access rules" />
-          </s-grid>
+          <s-query-container>
+            <s-grid gridTemplateColumns="@container (inline-size <= 560px) 1fr, 1fr 1fr 1fr" gap="base">
+              <Stat
+                label="Active employees"
+                value={data.counts.employees.toLocaleString('en-US')}
+                href="/app/employees"
+                link="See employees"
+              />
+              <Stat label="Groups" value={String(data.counts.groups)} href="/app/groups" link="See groups" />
+              <Stat
+                label="Access rules on"
+                value={String(data.counts.rules)}
+                href="/app/rules"
+                link="See access rules"
+              />
+            </s-grid>
+          </s-query-container>
 
           <s-section heading="This period">
             <s-table>

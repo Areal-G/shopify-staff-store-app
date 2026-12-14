@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import { data, Form, useActionData, useLoaderData, useNavigation } from 'react-router';
 import { evaluateCart, type CartLineSnapshot } from '../../extensions/staff-store-validation/src/engine';
@@ -161,23 +162,28 @@ export default function CheckoutPreview() {
         <s-section heading="Cart">
           <s-stack gap="base">
             {DEFAULT_LINES.map((line, index) => (
-              <s-grid key={line.title} gridTemplateColumns="2fr 2fr 1fr 1fr" gap="base">
-                <s-text-field label="Product" name={`title${String(index)}`} value={line.title} />
-                <s-select
-                  label="In collection"
-                  name={`collection${String(index)}`}
-                  value={collectionId(line.collection)}
-                >
-                  <s-option value="">None</s-option>
-                  {collections.map((collection) => (
-                    <s-option key={collection.id} value={collection.id}>
-                      {collection.title}
-                    </s-option>
-                  ))}
-                </s-select>
-                <s-number-field label="Quantity" name={`quantity${String(index)}`} value={line.quantity} min={1} />
-                <s-text-field label={`Price (${currency})`} name={`price${String(index)}`} value={line.price} />
-              </s-grid>
+              <Fragment key={line.title}>
+                {index > 0 && <s-divider />}
+                <s-query-container>
+                  <s-grid gridTemplateColumns="@container (inline-size <= 560px) 1fr, 2fr 2fr 1fr 1fr" gap="base">
+                    <s-text-field label="Product" name={`title${String(index)}`} value={line.title} />
+                    <s-select
+                      label="In collection"
+                      name={`collection${String(index)}`}
+                      value={collectionId(line.collection)}
+                    >
+                      <s-option value="">None</s-option>
+                      {collections.map((collection) => (
+                        <s-option key={collection.id} value={collection.id}>
+                          {collection.title}
+                        </s-option>
+                      ))}
+                    </s-select>
+                    <s-number-field label="Quantity" name={`quantity${String(index)}`} value={line.quantity} min={1} />
+                    <s-text-field label={`Price (${currency})`} name={`price${String(index)}`} value={line.price} />
+                  </s-grid>
+                </s-query-container>
+              </Fragment>
             ))}
             <s-stack direction="inline" justifyContent="end">
               <s-button type="submit" variant="primary" loading={busy || undefined}>

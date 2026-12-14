@@ -62,7 +62,9 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
       <header className="demo-bar">
         <span className="demo-bar__app">Staff Store Manager</span>
         <span className="demo-bar__shop">{shopName}</span>
-        <span className="demo-bar__badge">Demo mode: fake Shopify, local data</span>
+        <span className="demo-bar__badge">
+          Demo mode<span className="demo-bar__more">: fake Shopify, local data</span>
+        </span>
       </header>
       <div className="demo-body">
         <nav className="demo-nav" aria-label="App">
