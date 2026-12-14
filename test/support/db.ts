@@ -3,7 +3,7 @@
 import prisma from '../../app/db.server';
 import { ensureShop, demoAdminClient } from '../../app/services/context.server';
 import { DEMO_SHOP_DOMAIN, resetDemoAdminApi } from '../../app/services/demo.server';
-import { FakeAdminApi } from '../../app/services/fake-admin';
+import { MemoryAdminApi } from '../../app/services/memory-admin';
 
 export { prisma };
 
@@ -21,11 +21,11 @@ export async function resetDatabase(): Promise<void> {
  */
 export async function freshShop(options: { keepTags?: boolean } = {}) {
   await resetDatabase();
-  const fake = resetDemoAdminApi(new FakeAdminApi());
-  if (!options.keepTags) for (const customer of fake.state.customers.values()) customer.tags = [];
+  const shopify = resetDemoAdminApi(new MemoryAdminApi());
+  if (!options.keepTags) for (const customer of shopify.state.customers.values()) customer.tags = [];
   const admin = demoAdminClient();
   const shop = await ensureShop(DEMO_SHOP_DOMAIN, admin);
-  return { fake, admin, shop };
+  return { shopify, admin, shop };
 }
 
 export const ACTOR = 'admin:test';

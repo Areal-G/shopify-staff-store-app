@@ -15,19 +15,19 @@ import {
   searchProducts,
   setJsonMetafields,
 } from '../../app/services/admin-operations.server';
-import { FakeAdminApi } from '../../app/services/fake-admin';
+import { MemoryAdminApi } from '../../app/services/memory-admin';
 
 /** A clock that only moves when the client sleeps, so backoff is measured without waiting. */
 function setup(options: { bucket?: number; restoreRate?: number } & AdminClientOptions = {}) {
   let now = 0;
   const sleeps: number[] = [];
   const retries: string[] = [];
-  const fake = new FakeAdminApi(undefined, {
+  const shopify = new MemoryAdminApi(undefined, {
     maximumAvailable: options.bucket ?? 2000,
     restoreRate: options.restoreRate ?? 100,
     now: () => now,
   });
-  const admin = createAdminClient(fake.transport, {
+  const admin = createAdminClient(shopify.transport, {
     random: () => 0.5,
     sleep: (ms) => {
       sleeps.push(ms);
@@ -37,7 +37,7 @@ function setup(options: { bucket?: number; restoreRate?: number } & AdminClientO
     onRetry: ({ reason }) => retries.push(reason),
     ...options,
   });
-  return { fake, admin, sleeps, retries, elapsed: () => now };
+  return { shopify, admin, sleeps, retries, elapsed: () => now };
 }
 
 const ANA = 'gid://shopify/Customer/7001';
@@ -63,17 +63,17 @@ describe('Admin GraphQL client against the in-memory Admin API', () => {
   });
 
   it('waits for Retry-After on HTTP 429, then succeeds', async () => {
-    const { admin, fake, sleeps, retries } = setup();
-    fake.failNext('http-429', 'http-429');
+    const { admin, shopify, sleeps, retries } = setup();
+    shopify.failNext('http-429', 'http-429');
     await fetchShopInfo(admin);
     expect(retries).toEqual(['http-429', 'http-429']);
     expect(sleeps[0]).toBe(1000); // Retry-After: 1 beats the first backoff (375 ms)
-    expect(fake.state.calls).toEqual(['ShopInfo', 'ShopInfo', 'ShopInfo']);
+    expect(shopify.state.calls).toEqual(['ShopInfo', 'ShopInfo', 'ShopInfo']);
   });
 
   it('waits for the cost bucket to refill on THROTTLED', async () => {
-    const { admin, fake, sleeps, retries } = setup({ baseDelayMs: 50 });
-    fake.drainBucket();
+    const { admin, shopify, sleeps, retries } = setup({ baseDelayMs: 50 });
+    shopify.drainBucket();
     await fetchCustomer(admin, ANA);
     expect(retries).toEqual(['throttled']);
     // CustomerById costs 2 points at 100 points/second: 20 ms, but never less than the backoff (37 ms here).
@@ -104,38 +104,38 @@ describe('Admin GraphQL client against the in-memory Admin API', () => {
   });
 
   it('retries 5xx and dropped connections with exponential backoff for safe calls', async () => {
-    const { admin, fake, sleeps, retries } = setup({ baseDelayMs: 100 });
-    fake.failNext('http-500', 'network', 'http-500');
+    const { admin, shopify, sleeps, retries } = setup({ baseDelayMs: 100 });
+    shopify.failNext('http-500', 'network', 'http-500');
     await fetchShopInfo(admin);
     expect(retries).toEqual(['http-500', 'network', 'http-500']);
     expect(sleeps).toEqual([75, 150, 300]); // 100·2^n with equal jitter at random()=0.5
   });
 
   it('gives up after the last attempt', async () => {
-    const { admin, fake } = setup({ maxAttempts: 3 });
-    fake.failNext('throttled', 'throttled', 'throttled');
+    const { admin, shopify } = setup({ maxAttempts: 3 });
+    shopify.failNext('throttled', 'throttled', 'throttled');
     const error = await fetchShopInfo(admin).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(AdminApiError);
     expect(error).toMatchObject({ kind: 'throttled', attempts: 3 });
   });
 
   it('never repeats a store credit call whose outcome is unknown', async () => {
-    const { admin, fake } = setup();
-    fake.failNext('http-500');
+    const { admin, shopify } = setup();
+    shopify.failNext('http-500');
     const error = (await creditStoreCredit(admin, ANA, 5000, 'USD', null).catch(
       (caught: unknown) => caught,
     )) as AdminApiError;
     expect(error.kind).toBe('server');
     expect(error.outcomeUnknown).toBe(true);
-    expect(fake.state.calls).toEqual(['StoreCreditCredit']);
+    expect(shopify.state.calls).toEqual(['StoreCreditCredit']);
   });
 
   it('does retry a store credit call that Shopify throttled, because it never ran', async () => {
-    const { admin, fake } = setup();
-    fake.failNext('http-429', 'throttled');
+    const { admin, shopify } = setup();
+    shopify.failNext('http-429', 'throttled');
     await creditStoreCredit(admin, ANA, 5000, 'USD', new Date('2027-01-01T05:00:00Z'));
-    expect(fake.storeCreditBalance(ANA)).toBe(5000);
-    expect(fake.state.calls).toHaveLength(3);
+    expect(shopify.storeCreditBalance(ANA)).toBe(5000);
+    expect(shopify.state.calls).toHaveLength(3);
   });
 
   it('turns userErrors into an error the caller can show', async () => {
@@ -153,8 +153,8 @@ describe('Admin GraphQL client against the in-memory Admin API', () => {
   });
 
   it('sends metafields in batches of 25', async () => {
-    const { admin, fake } = setup();
-    const ids = [...fake.state.customers.keys()];
+    const { admin, shopify } = setup();
+    const ids = [...shopify.state.customers.keys()];
     const metafields = Array.from({ length: 60 }, (_, i) => ({
       ownerId: ids[i % ids.length]!,
       namespace: '$app:staff-store',
@@ -162,8 +162,8 @@ describe('Admin GraphQL client against the in-memory Admin API', () => {
       value: { i },
     }));
     await setJsonMetafields(admin, metafields);
-    expect(fake.state.calls).toEqual(['MetafieldsSet', 'MetafieldsSet', 'MetafieldsSet']);
-    expect(fake.metafield(ids[0]!, 'k0')).toEqual({ i: 0 });
+    expect(shopify.state.calls).toEqual(['MetafieldsSet', 'MetafieldsSet', 'MetafieldsSet']);
+    expect(shopify.metafield(ids[0]!, 'k0')).toEqual({ i: 0 });
   });
 });
 

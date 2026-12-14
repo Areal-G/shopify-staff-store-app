@@ -9,7 +9,7 @@ import { action as shopUpdate } from '../../app/routes/webhooks.shop.update';
 import { readAllowanceSnapshot } from '../../shared/function-config';
 import { balanceFor } from '../../app/services/allowances.server';
 import { DEMO_SHOP_DOMAIN } from '../../app/services/demo.server';
-import type { FakeAdminApi } from '../../app/services/fake-admin';
+import type { MemoryAdminApi } from '../../app/services/memory-admin';
 import { freshShop, prisma } from '../support/db';
 import { deliver } from '../support/webhooks';
 
@@ -17,11 +17,11 @@ const SHOP = DEMO_SHOP_DOMAIN;
 const ANA = 'gid://shopify/Customer/7001';
 const BEN = 'gid://shopify/Customer/7002';
 
-let fake: FakeAdminApi;
+let shopify: MemoryAdminApi;
 
 async function seed() {
   const ctx = await freshShop();
-  fake = ctx.fake;
+  shopify = ctx.shopify;
   const staff = await prisma.group.create({
     data: {
       shopDomain: SHOP,
@@ -129,7 +129,7 @@ describe('orders/create', () => {
 
   it('updates the allowance snapshot the checkout Function reads', async () => {
     await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: order(1001, '120.00') });
-    expect(fake.metafield(ANA, 'allowance')).toMatchObject({
+    expect(shopify.metafield(ANA, 'allowance')).toMatchObject({
       groupTag: 'staff',
       remainingCents: 38000,
       currency: 'USD',
@@ -191,7 +191,10 @@ describe('orders/create', () => {
     await prisma.group.update({ where: { id: ctx.staff.id }, data: { maxOrdersPerPeriod: 1 } });
     await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: order(1007, '0.00') });
     expect(await prisma.ledgerEntry.findFirstOrThrow()).toMatchObject({ kind: 'SPEND', amountCents: 0 });
-    expect(readAllowanceSnapshot(fake.metafield(ANA, 'allowance'))).toMatchObject({ orders: 1, remainingCents: 50000 });
+    expect(readAllowanceSnapshot(shopify.metafield(ANA, 'allowance'))).toMatchObject({
+      orders: 1,
+      remainingCents: 50000,
+    });
   });
 
   it('counts an order in another currency as an order but not against the allowance, and says so', async () => {
@@ -206,7 +209,10 @@ describe('orders/create', () => {
       currency: 'USD',
       note: 'Paid in EUR: counted as an order, not against the allowance',
     });
-    expect(readAllowanceSnapshot(fake.metafield(ANA, 'allowance'))).toMatchObject({ orders: 1, remainingCents: 50000 });
+    expect(readAllowanceSnapshot(shopify.metafield(ANA, 'allowance'))).toMatchObject({
+      orders: 1,
+      remainingCents: 50000,
+    });
     expect(await prisma.auditEvent.findFirst({ where: { action: 'order.recorded' } })).toMatchObject({
       summary: 'Order #1008 is in EUR, not USD: counted as an order for Q4 2026, not against the allowance',
     });
@@ -239,7 +245,7 @@ describe('orders/cancelled', () => {
       ['REFUND', 20000],
     ]);
     expect((await balanceFor(ctx.shop, ctx.ana, NOW))?.summary.remainingCents).toBe(50000);
-    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ remainingCents: 50000 });
+    expect(shopify.metafield(ANA, 'allowance')).toMatchObject({ remainingCents: 50000 });
   });
 
   it('ignores a cancellation for an order it never counted', async () => {
@@ -265,7 +271,7 @@ describe('refunds/create', () => {
       refund_line_items: [{ subtotal: amount, subtotal_set: { shop_money: { amount, currency_code: 'USD' } } }],
     },
   });
-  const snapshot = () => readAllowanceSnapshot(fake.metafield(ANA, 'allowance'));
+  const snapshot = () => readAllowanceSnapshot(shopify.metafield(ANA, 'allowance'));
 
   it('gives a returned item back to the allowance once; the order still counts', async () => {
     await deliver(refundsCreate, refund(1, '30.00'));
@@ -321,7 +327,7 @@ describe('customers/update', () => {
     });
     const ben = await prisma.employee.findFirst({ where: { customerId: BEN } });
     expect(ben).toMatchObject({ groupId: ctx.staff.id, status: 'ACTIVE', tags: ['vip', 'staff'], firstName: 'Ben' });
-    expect(fake.metafield(BEN, 'allowance')).toMatchObject({ remainingCents: 50000 });
+    expect(shopify.metafield(BEN, 'allowance')).toMatchObject({ remainingCents: 50000 });
   });
 
   it('picks the group with the lowest priority number when a customer has two group tags', async () => {
@@ -474,7 +480,7 @@ describe('shop/update', () => {
 
   it('follows a new currency or time zone and sends the rules again', async () => {
     const validationId = 'gid://shopify/Validation/1';
-    fake.state.validations.set(validationId, {
+    shopify.state.validations.set(validationId, {
       id: validationId,
       functionHandle: 'staff-store-validation',
       title: 'x',
@@ -490,8 +496,8 @@ describe('shop/update', () => {
       timezone: 'America/Toronto',
       configVersion: ctx.shop.configVersion + 1,
     });
-    expect(fake.metafield(validationId, 'config')).toMatchObject({ currency: 'CAD' });
-    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ currency: 'CAD' });
+    expect(shopify.metafield(validationId, 'config')).toMatchObject({ currency: 'CAD' });
+    expect(shopify.metafield(ANA, 'allowance')).toMatchObject({ currency: 'CAD' });
   });
 
   it('ignores an update that changes neither, and a time zone it does not know', async () => {

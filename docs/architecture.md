@@ -10,7 +10,7 @@
 | Services            | `app/services/*.server.ts`                | Everything that changes data: groups and rules, employees and import, allowances and store credit, sync to Shopify, webhooks, privacy, audit |
 | Admin client        | `app/services/admin-client.server.ts`     | Wraps `admin.graphql`: retries, throttling, typed results, user errors as exceptions                                                         |
 | Admin operations    | `app/services/admin-operations.server.ts` | Every GraphQL document the app sends, checked against the 2026-10 schema by codegen (`app/types/`)                                           |
-| In-memory Admin API | `app/services/fake-admin/`                | The same operations answered from memory, with a cost bucket; used by demo mode and the tests                                                |
+| In-memory Admin API | `app/services/memory-admin/`              | The same operations answered from memory, with a cost bucket; used by demo mode and the tests                                                |
 | Webhook routes      | `app/routes/webhooks.*.tsx`               | `authenticate.webhook` (HMAC), then the handler in `webhooks.server.ts` or `privacy.server.ts`                                               |
 | Validation Function | `extensions/staff-store-validation/`      | Runs at checkout as WebAssembly; `src/engine.ts` holds the rules                                                                             |
 | Shared code         | `shared/`                                 | Money, periods and the config format, imported by both the app and the Function                                                              |

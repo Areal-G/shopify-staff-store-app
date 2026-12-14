@@ -5,12 +5,12 @@
 
 import { decimalToMinor, minorToDecimal } from '../../../shared/money';
 import { operationName, type AdminTransport, type GraphqlBody, type TransportResult } from '../admin-client.server';
-import { createDemoShop, type FakeCustomer, type FakeShopState } from './state';
+import { createDemoShop, type MemoryCustomer, type MemoryShopState } from './state';
 
-export { createDemoShop, DEMO_SHOP_DOMAIN, type FakeShopState } from './state';
+export { createDemoShop, DEMO_SHOP_DOMAIN, type MemoryShopState } from './state';
 
 type Variables = Record<string, unknown>;
-type Handler = (state: FakeShopState, variables: Variables) => unknown;
+type Handler = (state: MemoryShopState, variables: Variables) => unknown;
 
 /** Rough query costs, close to what Shopify charges for these operations. */
 const COSTS: Record<string, number> = {
@@ -26,7 +26,7 @@ const MUTATION_COST = 10;
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
 
-function customerNode(customer: FakeCustomer) {
+function customerNode(customer: MemoryCustomer) {
   return {
     id: customer.id,
     firstName: customer.firstName,
@@ -41,12 +41,12 @@ function userError(field: string[], message: string, code: string | null = 'INVA
   return { field, message, code };
 }
 
-function nextId(state: FakeShopState, type: string): string {
+function nextId(state: MemoryShopState, type: string): string {
   state.nextId += 1;
   return `gid://shopify/${type}/${state.nextId}`;
 }
 
-function storeCreditMutation(state: FakeShopState, variables: Variables, direction: 1 | -1) {
+function storeCreditMutation(state: MemoryShopState, variables: Variables, direction: 1 | -1) {
   const field = direction === 1 ? 'creditInput' : 'debitInput';
   const amountField = direction === 1 ? 'creditAmount' : 'debitAmount';
   const input = (variables[field] ?? {}) as Record<string, Record<string, string> | string | null>;
@@ -209,7 +209,7 @@ const HANDLERS: Record<string, Handler> = {
     if ([...state.customers.values()].some((customer) => customer.email.toLowerCase() === email)) {
       return { customerCreate: { customer: null, userErrors: [userError(['email'], 'Email has already been taken')] } };
     }
-    const customer: FakeCustomer = {
+    const customer: MemoryCustomer = {
       id: nextId(state, 'Customer'),
       email,
       firstName: str(fields.firstName) || null,
@@ -336,15 +336,15 @@ const HANDLERS: Record<string, Handler> = {
 /** 'pass' lets one call through, to aim the faults after it at a later call. */
 export type Fault = 'http-429' | 'http-500' | 'network' | 'throttled' | 'pass';
 
-export interface FakeAdminOptions {
+export interface MemoryAdminOptions {
   /** Cost bucket. Shopify's standard plans: 2000 points, refilled at 100 per second. */
   maximumAvailable?: number;
   restoreRate?: number;
   now?: () => number;
 }
 
-export class FakeAdminApi {
-  readonly state: FakeShopState;
+export class MemoryAdminApi {
+  readonly state: MemoryShopState;
   private readonly maximumAvailable: number;
   private readonly restoreRate: number;
   private readonly now: () => number;
@@ -352,7 +352,7 @@ export class FakeAdminApi {
   private lastRefill: number;
   private readonly faults: Fault[] = [];
 
-  constructor(state: FakeShopState = createDemoShop(), options: FakeAdminOptions = {}) {
+  constructor(state: MemoryShopState = createDemoShop(), options: MemoryAdminOptions = {}) {
     this.state = state;
     this.maximumAvailable = options.maximumAvailable ?? 2000;
     this.restoreRate = options.restoreRate ?? 100;
@@ -429,7 +429,7 @@ export class FakeAdminApi {
   }
 
   // Helpers for tests and the demo seed.
-  customer(id: string): FakeCustomer | undefined {
+  customer(id: string): MemoryCustomer | undefined {
     return this.state.customers.get(id);
   }
 

@@ -281,15 +281,15 @@ CI runs all of it on pull requests and pushes to `main`, and checks that the mig
 
 ## What is real and what is a stand-in
 
-| Real                                                                                           | Stand-in in demo mode and tests                                                                                              |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Shopify's React Router template, `authenticate.admin`, App Bridge, session storage in Postgres | Demo mode skips authentication (localhost only) and draws its own frame instead of the Shopify admin                         |
-| Webhook HMAC verification (`authenticate.webhook`)                                             | Tests sign requests with a test secret                                                                                       |
-| The Function, compiled to WebAssembly and run by Shopify's function runner                     | Checkout itself; the admin's checkout preview runs the same engine                                                           |
-| Every Admin GraphQL operation, validated against the 2026-10 schema with codegen               | `app/services/fake-admin`: answers the same operations from memory, with Shopify's cost-based throttling and its user errors |
-| Postgres and Prisma migrations                                                                 | —                                                                                                                            |
-| The theme blocks and the app proxy's signature check                                           | The browser tests serve the blocks from a stand-in shop; demo mode accepts proxy requests without a signature                |
-| Emails written to the outbox and the audit log                                                 | No email provider: emails stay queued until one is plugged in                                                                |
+| Real                                                                                           | Stand-in in demo mode and tests                                                                                                |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Shopify's React Router template, `authenticate.admin`, App Bridge, session storage in Postgres | Demo mode skips authentication (localhost only) and draws its own frame instead of the Shopify admin                           |
+| Webhook HMAC verification (`authenticate.webhook`)                                             | Tests sign requests with a test secret                                                                                         |
+| The Function, compiled to WebAssembly and run by Shopify's function runner                     | Checkout itself; the admin's checkout preview runs the same engine                                                             |
+| Every Admin GraphQL operation, validated against the 2026-10 schema with codegen               | `app/services/memory-admin`: answers the same operations from memory, with Shopify's cost-based throttling and its user errors |
+| Postgres and Prisma migrations                                                                 | —                                                                                                                              |
+| The theme blocks and the app proxy's signature check                                           | The browser tests serve the blocks from a stand-in shop; demo mode accepts proxy requests without a signature                  |
+| Emails written to the outbox and the audit log                                                 | No email provider: emails stay queued until one is plugged in                                                                  |
 
 ## Layout
 
@@ -299,7 +299,7 @@ app/
   services/               groups, membership (which group), allowances and store credit, employees and
                           import, sync to Shopify, webhooks, privacy, audit; admin-client (retries) and
                           admin-operations (GraphQL)
-  services/fake-admin/    the in-memory Admin API and the demo shop
+  services/memory-admin/  the in-memory Admin API and the demo shop
   lib/                    pure helpers: time zones, allowance math, CSV, forms, the Function's config
   components/             shared UI (ui.tsx), demo frame, and one folder of cards per page
   styles/app.css          the design tokens and every class the pages use

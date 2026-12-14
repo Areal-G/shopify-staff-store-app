@@ -13,7 +13,7 @@ import {
 } from '../../app/services/allowances.server';
 import { periodWindowAt } from '../../app/lib/time-zones';
 import { importEmployees, removeAccess } from '../../app/services/employees.server';
-import type { FakeAdminApi } from '../../app/services/fake-admin';
+import type { MemoryAdminApi } from '../../app/services/memory-admin';
 import { deleteGroup, saveGroup, saveRule } from '../../app/services/groups.server';
 import { disableCheckoutRules, enableCheckoutRules, pushFunctionConfig } from '../../app/services/sync.server';
 import { ACTOR, freshShop, prisma } from '../support/db';
@@ -22,7 +22,7 @@ const ANA = 'gid://shopify/Customer/7001';
 const BEN = 'gid://shopify/Customer/7009';
 const NOW = new Date('2026-12-12T12:00:00Z');
 
-let fake: FakeAdminApi;
+let shopify: MemoryAdminApi;
 let admin: AdminClient;
 let shop: Shop;
 
@@ -53,7 +53,7 @@ async function importCsv(csv: string, createMissingCustomers = false) {
 }
 
 beforeEach(async () => {
-  ({ fake, admin, shop } = await freshShop());
+  ({ shopify, admin, shop } = await freshShop());
 });
 
 const periodKeyNow = () => periodWindowAt(new Date(), shop.timezone, 'QUARTER').key;
@@ -66,9 +66,9 @@ describe('groups and access rules', () => {
     expect(await prisma.auditEvent.findFirst({ where: { action: 'group.created' } })).toMatchObject({
       summary: 'Created group Staff for customers tagged "staff" ($500.00 a quarter)',
     });
-    const config = fake.metafield(shop.validationId ?? '', 'config');
+    const config = shopify.metafield(shop.validationId ?? '', 'config');
     expect(config).toMatchObject({ groups: [{ tag: 'staff', allowanceCents: 50000, maxOrderValueCents: 30000 }] });
-    expect(fake.metafield(shop.validationId ?? '', 'function-input')).toEqual({
+    expect(shopify.metafield(shop.validationId ?? '', 'function-input')).toEqual({
       collectionIds: [],
       customerTags: ['staff'],
     });
@@ -121,7 +121,7 @@ describe('groups and access rules', () => {
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
     const saved = await saveRule(shop, admin, ACTOR, null, parsed.data);
     expect(saved.ok).toBe(true);
-    expect(fake.metafield(shop.validationId ?? '', 'function-input')).toEqual({
+    expect(shopify.metafield(shop.validationId ?? '', 'function-input')).toEqual({
       collectionIds: ['gid://shopify/Collection/4101'],
       customerTags: ['staff'],
     });
@@ -140,11 +140,11 @@ describe('groups and access rules', () => {
 
   it('adds customers who already carry the tag when a group is created', async () => {
     const tagged = await freshShop({ keepTags: true });
-    ({ fake, admin, shop } = tagged);
+    ({ shopify, admin, shop } = tagged);
     await createGroup();
     // The demo shop has 8 customers tagged staff.
     expect(await prisma.employee.count({ where: { status: 'ACTIVE' } })).toBe(8);
-    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ groupTag: 'staff', remainingCents: 50000 });
+    expect(shopify.metafield(ANA, 'allowance')).toMatchObject({ groupTag: 'staff', remainingCents: 50000 });
     expect(await prisma.auditEvent.findFirst({ where: { action: 'group.customers_found' } })).toMatchObject({
       summary: 'Found 8 Shopify customers already tagged "staff"; 8 added as employees',
     });
@@ -226,28 +226,28 @@ describe('checkout rules', () => {
   it('creates the validation once, then turns it off and on again', async () => {
     shop = await enableCheckoutRules(shop, admin, ACTOR);
     const id = shop.validationId ?? '';
-    expect(fake.state.validations.get(id)).toMatchObject({ enabled: true, blockOnFailure: true });
+    expect(shopify.state.validations.get(id)).toMatchObject({ enabled: true, blockOnFailure: true });
     shop = await disableCheckoutRules(shop, admin, ACTOR);
-    expect(fake.state.validations.get(id)?.enabled).toBe(false);
+    expect(shopify.state.validations.get(id)?.enabled).toBe(false);
     shop = await enableCheckoutRules(shop, admin, ACTOR);
     expect(shop.validationId).toBe(id);
-    expect(fake.state.validations.size).toBe(1);
-    expect(fake.state.calls.filter((call) => call === 'ValidationCreate')).toHaveLength(1);
+    expect(shopify.state.validations.size).toBe(1);
+    expect(shopify.state.calls.filter((call) => call === 'ValidationCreate')).toHaveLength(1);
   });
 
   it('creates the validation switched off and keeps its id when writing the rules fails', async () => {
     // ValidationCreate goes through; every attempt at MetafieldsSet then fails.
-    fake.failNext('pass', 'http-500', 'http-500', 'http-500', 'http-500', 'http-500');
+    shopify.failNext('pass', 'http-500', 'http-500', 'http-500', 'http-500', 'http-500');
     await expect(enableCheckoutRules(shop, admin, ACTOR)).rejects.toThrow('Shopify answered 500');
-    const [validation] = [...fake.state.validations.values()];
+    const [validation] = [...shopify.state.validations.values()];
     expect(validation?.enabled).toBe(false);
     const stored = await prisma.shop.findUniqueOrThrow({ where: { domain: shop.domain } });
     expect(stored).toMatchObject({ validationId: validation?.id, validationEnabled: false });
 
     shop = await enableCheckoutRules(stored, admin, ACTOR);
-    expect(fake.state.validations.size).toBe(1);
-    expect(fake.state.validations.get(shop.validationId ?? '')?.enabled).toBe(true);
-    expect(fake.metafield(shop.validationId ?? '', 'config')).toMatchObject({ v: 1, groups: [] });
+    expect(shopify.state.validations.size).toBe(1);
+    expect(shopify.state.validations.get(shop.validationId ?? '')?.enabled).toBe(true);
+    expect(shopify.metafield(shop.validationId ?? '', 'config')).toMatchObject({ v: 1, groups: [] });
   });
 
   it('sends the rules again when they changed while being sent', async () => {
@@ -267,21 +267,21 @@ describe('checkout rules', () => {
       },
     };
     expect(await pushFunctionConfig(shop, racing)).toBe(true);
-    expect(fake.metafield(shop.validationId ?? '', 'config')).toMatchObject({
+    expect(shopify.metafield(shop.validationId ?? '', 'config')).toMatchObject({
       groups: [{ tag: 'staff', maxOrderValueCents: 12300 }],
     });
-    expect(fake.state.calls.filter((call) => call === 'MetafieldsSet').length).toBeGreaterThanOrEqual(3);
+    expect(shopify.state.calls.filter((call) => call === 'MetafieldsSet').length).toBeGreaterThanOrEqual(3);
   });
 });
 
 describe('employee import', () => {
   it('does not link a customer whose email was never confirmed', async () => {
     await createGroup();
-    const ana = fake.customer(ANA);
+    const ana = shopify.customer(ANA);
     if (ana) ana.verifiedEmail = false;
     const outcome = await importCsv('email,group\nana.silva@fernhill.example,Staff');
     expect(outcome.failed).toMatchObject([{ line: 2, message: expect.stringContaining('never confirmed') }]);
-    expect(fake.customer(ANA)?.tags).toEqual([]);
+    expect(shopify.customer(ANA)?.tags).toEqual([]);
   });
 
   it('links existing customers by email, creates missing ones when asked, and tags them', async () => {
@@ -296,17 +296,17 @@ describe('employee import', () => {
       true,
     );
     expect(outcome).toMatchObject({ created: 3, customersLinked: 2, customersCreated: 1, failed: [] });
-    expect(fake.customer('gid://shopify/Customer/7016')?.tags).toContain('staff');
+    expect(shopify.customer('gid://shopify/Customer/7016')?.tags).toContain('staff');
     const created = await prisma.employee.findFirstOrThrow({ where: { email: 'new.hire@fernhill.example' } });
-    expect(fake.customer(created.customerId ?? '')?.tags).toEqual(['staff']);
-    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ remainingCents: 50000, periodKey: expect.any(String) });
+    expect(shopify.customer(created.customerId ?? '')?.tags).toEqual(['staff']);
+    expect(shopify.metafield(ANA, 'allowance')).toMatchObject({ remainingCents: 50000, periodKey: expect.any(String) });
   });
 
   it('saves employees without a customer when creating them was not asked for', async () => {
     await createGroup();
     const outcome = await importCsv('email,group\nnobody.yet@fernhill.example,Staff');
     expect(outcome).toMatchObject({ created: 1, withoutCustomer: 1 });
-    expect(fake.state.calls).not.toContain('CustomerCreate');
+    expect(shopify.state.calls).not.toContain('CustomerCreate');
   });
 
   it('is safe to run twice, and moves people between groups with their tags', async () => {
@@ -318,7 +318,7 @@ describe('employee import', () => {
       unchanged: 1,
     });
     expect(await importCsv('email,group\nana.silva@fernhill.example,Managers')).toMatchObject({ updated: 1 });
-    expect(fake.customer(ANA)?.tags).toEqual(['managers']);
+    expect(shopify.customer(ANA)?.tags).toEqual(['managers']);
   });
 
   it('reports rows Shopify refuses and carries on with the rest', async () => {
@@ -337,11 +337,11 @@ describe('employee import', () => {
 
   it('keeps going through throttling on a large import', async () => {
     await createGroup();
-    fake.drainBucket();
+    shopify.drainBucket();
     const outcome = await importCsv('email,group\nana.silva@fernhill.example,Staff\nben.okafor@fernhill.example,Staff');
     expect(outcome.created).toBe(2);
     // The first lookup met an empty bucket and was sent again once it refilled.
-    expect(fake.state.calls.filter((call) => call === 'CustomerByEmail').length).toBeGreaterThan(2);
+    expect(shopify.state.calls.filter((call) => call === 'CustomerByEmail').length).toBeGreaterThan(2);
   });
 
   it('removing access takes the tag off the customer', async () => {
@@ -349,7 +349,7 @@ describe('employee import', () => {
     await importCsv('email,group\nben.okafor@fernhill.example,Staff');
     const ben = await prisma.employee.findFirstOrThrow({ where: { customerId: BEN } });
     expect(await removeAccess(shop, admin, ACTOR, ben.id)).toBe(true);
-    expect(fake.customer(BEN)?.tags).toEqual([]);
+    expect(shopify.customer(BEN)?.tags).toEqual([]);
     expect(await prisma.employee.findUniqueOrThrow({ where: { id: ben.id } })).toMatchObject({ status: 'INACTIVE' });
   });
 });
@@ -387,12 +387,12 @@ describe('allowance snapshots', () => {
       },
     };
     await pushAllowanceSnapshots(shop, racing, { id: employee.id });
-    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ remainingCents: 38000 });
+    expect(shopify.metafield(ANA, 'allowance')).toMatchObject({ remainingCents: 38000 });
   });
 
   it('flags a balance that could not be sent, for Sync now', async () => {
     const employee = await staffEmployee();
-    fake.failNext('http-500', 'http-500', 'http-500', 'http-500', 'http-500');
+    shopify.failNext('http-500', 'http-500', 'http-500', 'http-500', 'http-500');
     await pushSnapshotsQuietly(shop, admin, { id: employee.id });
     expect((await prisma.shop.findUniqueOrThrow({ where: { domain: shop.domain } })).snapshotsFailedAt).not.toBeNull();
   });
@@ -437,8 +437,8 @@ describe('allowances and store credit', () => {
     expect(first).toMatchObject({ issued: 1, totalCents: 50000, failed: [] });
     const again = await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW);
     expect(again).toMatchObject({ issued: 0, skipped: 1 });
-    expect(fake.storeCreditBalance(ANA)).toBe(50000);
-    const account = [...fake.state.storeCredit.values()][0];
+    expect(shopify.storeCreditBalance(ANA)).toBe(50000);
+    const account = [...shopify.state.storeCredit.values()][0];
     expect(account?.transactions[0]?.expiresAt).toBe('2027-01-01T05:00:00.000Z');
     expect(await prisma.ledgerEntry.findFirst({ where: { kind: 'CREDIT_ISSUED' } })).toMatchObject({
       storeCreditStatus: 'ISSUED',
@@ -448,10 +448,10 @@ describe('allowances and store credit', () => {
 
   it('marks store credit as unknown after a timeout, and does not send it twice', async () => {
     const ana = await staffWithAna({ issueStoreCredit: 'on' });
-    fake.failNext('http-500');
+    shopify.failNext('http-500');
     const result = await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW);
     expect(result.failed).toMatchObject([{ status: 'UNKNOWN' }]);
-    expect(fake.state.calls.filter((call) => call === 'StoreCreditCredit')).toHaveLength(1);
+    expect(shopify.state.calls.filter((call) => call === 'StoreCreditCredit')).toHaveLength(1);
     // Until a person checks Shopify, running it again does not issue a second credit.
     expect(await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW)).toMatchObject({ issued: 0 });
     const entry = await prisma.ledgerEntry.findFirstOrThrow({ where: { storeCreditStatus: 'UNKNOWN' } });
@@ -459,7 +459,7 @@ describe('allowances and store credit', () => {
     // Settled once: a second press (or a second person) changes nothing.
     expect(await resolveUnknownStoreCredit(shop, admin, ACTOR, entry.id, 'ISSUED')).toBe(false);
     expect(await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW)).toMatchObject({ issued: 1 });
-    expect(fake.storeCreditBalance(ANA)).toBe(50000);
+    expect(shopify.storeCreditBalance(ANA)).toBe(50000);
   });
 
   it('leaves a store credit entry that may still be waiting for Shopify alone', async () => {
@@ -485,7 +485,7 @@ describe('allowances and store credit', () => {
 
   it('refuses to settle an entry from another shop', async () => {
     const ana = await staffWithAna({ issueStoreCredit: 'on' });
-    fake.failNext('http-500');
+    shopify.failNext('http-500');
     await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW);
     const entry = await prisma.ledgerEntry.findFirstOrThrow({ where: { storeCreditStatus: 'UNKNOWN' } });
     const other = { ...shop, domain: 'other.myshopify.com' };

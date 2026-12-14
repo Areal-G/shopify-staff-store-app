@@ -211,7 +211,7 @@ function clock(timeZone: string, now: Date) {
 export async function seedDemoData(mode: 'seeded' | 'empty' | 'fresh', now = new Date()): Promise<void> {
   await prisma.shop.deleteMany({ where: { domain: DEMO_SHOP_DOMAIN } });
   await prisma.webhookDelivery.deleteMany({ where: { shopDomain: DEMO_SHOP_DOMAIN } });
-  const fake = resetDemoAdminApi();
+  const shopify = resetDemoAdminApi();
   const admin = demoAdminClient();
   let shop = await ensureShop(DEMO_SHOP_DOMAIN, admin);
   if (mode === 'empty') return;
@@ -239,7 +239,7 @@ export async function seedDemoData(mode: 'seeded' | 'empty' | 'fresh', now = new
   }
 
   // Elena's store account has no surname yet: staff-dec.csv adds it.
-  const elena = fake.customer('gid://shopify/Customer/7005');
+  const elena = shopify.customer('gid://shopify/Customer/7005');
   if (elena) elena.lastName = null;
 
   // Oct 1: the store sets up its groups, rules and checkout.
@@ -276,7 +276,7 @@ export async function seedDemoData(mode: 'seeded' | 'empty' | 'fresh', now = new
   );
 
   // Ben also carries the staff tag; Managers has the lower priority number, so that is his group.
-  const ben = fake.customer('gid://shopify/Customer/7009');
+  const ben = shopify.customer('gid://shopify/Customer/7009');
   if (ben) ben.tags = ['managers', 'staff'];
   await at(when.at(0, 2, 8, 0), () =>
     handleCustomerUpdated(
@@ -342,7 +342,7 @@ export async function seedDemoData(mode: 'seeded' | 'empty' | 'fresh', now = new
   });
   if (gus) {
     await at(when.daysAgo(5, 16, 10), async () => {
-      fake.failNext('network');
+      shopify.failNext('network');
       await addManualEntry(
         shop,
         admin,
@@ -418,7 +418,7 @@ export async function seedDemoData(mode: 'seeded' | 'empty' | 'fresh', now = new
     );
   }
   // A retail customer tagged "staff" in the Shopify admin joins the Staff group on their own.
-  const priya = fake.customer('gid://shopify/Customer/7016');
+  const priya = shopify.customer('gid://shopify/Customer/7016');
   if (priya) priya.tags = ['staff'];
   await at(when.today(9, 12), () =>
     handleCustomerUpdated(

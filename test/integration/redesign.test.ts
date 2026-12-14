@@ -13,7 +13,7 @@ import { auditEventsForExport, listAuditEvents } from '../../app/services/audit.
 import { queueEmail } from '../../app/services/email.server';
 import { importEmployees, undoImport } from '../../app/services/employees.server';
 import { handleCustomerRedact } from '../../app/services/privacy.server';
-import type { FakeAdminApi } from '../../app/services/fake-admin';
+import type { MemoryAdminApi } from '../../app/services/memory-admin';
 import { saveGroup, saveRule } from '../../app/services/groups.server';
 import { runSettingsAction, settingsView } from '../../app/services/settings-page.server';
 import { currentMode, saveSettings, setupSteps, showSetupGuide } from '../../app/services/settings.server';
@@ -24,7 +24,7 @@ import { ACTOR, freshShop, prisma } from '../support/db';
 const ANA = 'gid://shopify/Customer/7001';
 const NOW = new Date('2026-12-12T12:00:00Z');
 
-let fake: FakeAdminApi;
+let shopify: MemoryAdminApi;
 let admin: AdminClient;
 let shop: Shop;
 
@@ -88,7 +88,7 @@ async function settings(values: Record<string, string>) {
 }
 
 function config() {
-  return readFunctionConfig(fake.metafield(shop.validationId ?? '', 'config'));
+  return readFunctionConfig(shopify.metafield(shop.validationId ?? '', 'config'));
 }
 
 const delivery = (id: string) => ({ id, shop: shop.domain, topic: 'orders/create' });
@@ -128,7 +128,7 @@ function checkoutPayload(
 }
 
 beforeEach(async () => {
-  ({ fake, admin, shop } = await freshShop());
+  ({ shopify, admin, shop } = await freshShop());
   shop = await enableCheckoutRules(shop, admin, ACTOR);
 });
 
@@ -139,7 +139,7 @@ describe('what checkout does when a cart breaks a rule', () => {
     await settings({ enforcementMode: 'WARN' });
     expect(shop.enforcementMode).toBe('WARN');
     expect(config()).toMatchObject({ mode: 'WARN', groups: [{ maxOrderValueCents: 30000 }] });
-    expect(fake.state.validations.get(shop.validationId ?? '')?.enabled).toBe(true);
+    expect(shopify.state.validations.get(shop.validationId ?? '')?.enabled).toBe(true);
     expect(await prisma.auditEvent.findFirst({ where: { action: 'checkout_rules.mode_changed' } })).toBeTruthy();
   });
 
@@ -147,7 +147,7 @@ describe('what checkout does when a cart breaks a rule', () => {
     const staff = await createGroup();
     await settings({ enforcementMode: 'OFF' });
     expect(shop.validationEnabled).toBe(false);
-    expect(fake.state.validations.get(shop.validationId ?? '')?.enabled).toBe(false);
+    expect(shopify.state.validations.get(shop.validationId ?? '')?.enabled).toBe(false);
     await importCsv('email,group\nana.silva@fernhill.example,Staff');
     await handleOrderCreated(delivery('o-1'), orderPayload(1001, '120.00', []), admin);
     const ana = await prisma.employee.findFirstOrThrow({ where: { customerId: ANA }, include: { group: true } });
@@ -294,14 +294,20 @@ describe('orders per period', () => {
     await importCsv('email,group\nana.silva@fernhill.example,Staff');
     await handleOrderCreated(delivery('o-3'), orderPayload(1003, '20.00', []), admin);
     await handleOrderCreated(delivery('o-4'), orderPayload(1004, '20.00', []), admin);
-    expect(readAllowanceSnapshot(fake.metafield(ANA, 'allowance'))).toMatchObject({ orders: 2, remainingCents: 46000 });
+    expect(readAllowanceSnapshot(shopify.metafield(ANA, 'allowance'))).toMatchObject({
+      orders: 2,
+      remainingCents: 46000,
+    });
   });
 
   it('also covers a group without an allowance', async () => {
     await createGroup({ allowance: '', maxOrdersPerPeriod: '1' });
     await importCsv('email,group\nana.silva@fernhill.example,Staff');
     await handleOrderCreated(delivery('o-5'), orderPayload(1005, '20.00', []), admin);
-    expect(readAllowanceSnapshot(fake.metafield(ANA, 'allowance'))).toMatchObject({ orders: 1, remainingCents: null });
+    expect(readAllowanceSnapshot(shopify.metafield(ANA, 'allowance'))).toMatchObject({
+      orders: 1,
+      remainingCents: null,
+    });
   });
 });
 
@@ -322,7 +328,7 @@ describe('settings', () => {
     expect(config()?.quarterStartMonth).toBe(2);
     await importCsv('email,group\nana.silva@fernhill.example,Staff');
     await handleOrderCreated(delivery('o-6'), orderPayload(1006, '20.00', []), admin);
-    expect(readAllowanceSnapshot(fake.metafield(ANA, 'allowance'))).toMatchObject({ periodKey: '2026-11-Q' });
+    expect(readAllowanceSnapshot(shopify.metafield(ANA, 'allowance'))).toMatchObject({ periodKey: '2026-11-Q' });
     const refused = await settings({ quarterStartMonth: '1' });
     expect(refused.ok).toBe(false);
   });
@@ -335,12 +341,12 @@ describe('settings', () => {
     expect(currentMode(shop)).toBe('OFF');
     await settings({ enforcementMode: 'BLOCK' });
     expect(shop).toMatchObject({ validationEnabled: true, enforcementMode: 'BLOCK' });
-    expect(fake.state.validations.get(shop.validationId ?? '')?.enabled).toBe(true);
+    expect(shopify.state.validations.get(shop.validationId ?? '')?.enabled).toBe(true);
   });
 
   it('shows the theme block status, and leaves it unknown when the theme cannot be read', async () => {
     expect((await settingsView(shop, admin, false)).accountBlockInTheme).toBe(true);
-    fake.state.themeFiles = [];
+    shopify.state.themeFiles = [];
     expect((await settingsView(shop, admin, false)).accountBlockInTheme).toBe(false);
     const noThemeAccess: AdminClient = {
       request: () => Promise.reject(new AdminApiError('Access denied for themes field', 'graphql', 1)),
@@ -437,15 +443,15 @@ describe('undo', () => {
       { fileName: 'move.csv' },
     );
     expect(outcome).toMatchObject({ created: 1, updated: 1 });
-    expect(fake.customer(ANA)?.tags).toEqual(['managers']);
+    expect(shopify.customer(ANA)?.tags).toEqual(['managers']);
 
     const undone = await undoImport(shop, admin, ACTOR, outcome.batchId ?? '');
     expect(undone).toEqual({ ok: true, reverted: 2, kept: [], failed: [] });
     const ana = await prisma.employee.findFirstOrThrow({ where: { customerId: ANA }, include: { group: true } });
     expect(ana.group?.name).toBe('Staff');
-    expect(fake.customer(ANA)?.tags).toEqual(['staff']);
+    expect(shopify.customer(ANA)?.tags).toEqual(['staff']);
     expect(await prisma.employee.count({ where: { email: 'tom.becker@fernhill.example' } })).toBe(0);
-    expect(fake.customer('gid://shopify/Customer/7002')?.tags).toEqual([]);
+    expect(shopify.customer('gid://shopify/Customer/7002')?.tags).toEqual([]);
     expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toMatchObject({ ok: false });
   });
 
@@ -465,7 +471,7 @@ describe('undo', () => {
       firstName: 'Anabel',
       group: { name: 'Managers' },
     });
-    expect(fake.customer(ANA)?.tags).toEqual(['managers']);
+    expect(shopify.customer(ANA)?.tags).toEqual(['managers']);
     const ben = await prisma.employee.findFirstOrThrow({
       where: { email: 'ben.okafor@fernhill.example' },
       include: { group: true },
@@ -477,7 +483,7 @@ describe('undo', () => {
     await createGroup();
     const outcome = await importCsv('email,group\nana.silva@fernhill.example,Staff\nben.okafor@fernhill.example,Staff');
     // The undo goes through the rows last first: Ben's tag removal fails every retry.
-    fake.failNext('http-500', 'http-500', 'http-500', 'http-500', 'http-500');
+    shopify.failNext('http-500', 'http-500', 'http-500', 'http-500', 'http-500');
     const first = await undoImport(shop, admin, ACTOR, outcome.batchId ?? '');
     expect(first).toEqual({ ok: true, reverted: 1, kept: [], failed: ['Ben Okafor'] });
     expect(await prisma.importBatch.findUniqueOrThrow({ where: { id: outcome.batchId ?? '' } })).toMatchObject({
@@ -491,7 +497,7 @@ describe('undo', () => {
       kept: [],
       failed: [],
     });
-    expect(fake.customer('gid://shopify/Customer/7002')?.tags).toEqual([]);
+    expect(shopify.customer('gid://shopify/Customer/7002')?.tags).toEqual([]);
     expect(await prisma.employee.count()).toBe(0);
     expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toEqual({
       ok: false,

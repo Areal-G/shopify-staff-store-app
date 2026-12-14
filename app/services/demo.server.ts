@@ -1,9 +1,9 @@
 // Demo mode runs the admin UI outside Shopify: no OAuth, no session token, and the Admin API is the
-// in-memory Admin API from ./fake-admin. It exists for screenshots, the end-to-end tests and trying the app
+// in-memory Admin API from ./memory-admin. It exists for screenshots, the end-to-end tests and trying the app
 // without a Shopify store. Because it skips authentication, it refuses to start unless the app's URL
 // is a local address.
 
-import { DEMO_SHOP_DOMAIN, FakeAdminApi } from './fake-admin';
+import { DEMO_SHOP_DOMAIN, MemoryAdminApi } from './memory-admin';
 
 export { DEMO_SHOP_DOMAIN };
 
@@ -42,17 +42,17 @@ export function assertDemoModeIsLocal(env: NodeJS.ProcessEnv = process.env): voi
 }
 
 declare global {
-  var demoAdminApi: FakeAdminApi | undefined;
+  var demoAdminApi: MemoryAdminApi | undefined;
 }
 
 /** One in-memory Admin API per process (kept on globalThis so development reloads keep its state). */
-export function demoAdminApi(): FakeAdminApi {
-  globalThis.demoAdminApi ??= new FakeAdminApi();
+export function demoAdminApi(): MemoryAdminApi {
+  globalThis.demoAdminApi ??= new MemoryAdminApi();
   return globalThis.demoAdminApi;
 }
 
 /** Tests start each case from a fresh sample shop. */
-export function resetDemoAdminApi(api?: FakeAdminApi): FakeAdminApi {
-  globalThis.demoAdminApi = api ?? new FakeAdminApi();
+export function resetDemoAdminApi(api?: MemoryAdminApi): MemoryAdminApi {
+  globalThis.demoAdminApi = api ?? new MemoryAdminApi();
   return globalThis.demoAdminApi;
 }

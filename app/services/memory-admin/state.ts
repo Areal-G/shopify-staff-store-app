@@ -2,7 +2,7 @@
 // validation and store credit accounts. Demo mode and the tests read and change it through GraphQL only,
 // exactly as the app talks to Shopify.
 
-export interface FakeCustomer {
+export interface MemoryCustomer {
   id: string;
   email: string;
   firstName: string | null;
@@ -13,25 +13,25 @@ export interface FakeCustomer {
   metafields: Map<string, { type: string; value: string }>;
 }
 
-export interface FakeCollection {
+export interface MemoryCollection {
   id: string;
   title: string;
   productsCount: number;
 }
 
-export interface FakeProduct {
+export interface MemoryProduct {
   id: string;
   title: string;
   priceCents: number;
   collectionIds: string[];
 }
 
-export interface FakeThemeFile {
+export interface MemoryThemeFile {
   filename: string;
   content: string;
 }
 
-export interface FakeValidation {
+export interface MemoryValidation {
   id: string;
   title: string;
   functionHandle: string;
@@ -40,7 +40,7 @@ export interface FakeValidation {
   metafields: Map<string, { type: string; value: string }>;
 }
 
-export interface FakeStoreCreditTransaction {
+export interface MemoryStoreCreditTransaction {
   id: string;
   amount: string;
   currencyCode: string;
@@ -48,24 +48,24 @@ export interface FakeStoreCreditTransaction {
   createdAt: string;
 }
 
-export interface FakeStoreCreditAccount {
+export interface MemoryStoreCreditAccount {
   id: string;
   ownerId: string;
   currencyCode: string;
   balance: number; // minor units
-  transactions: FakeStoreCreditTransaction[];
+  transactions: MemoryStoreCreditTransaction[];
 }
 
-export interface FakeShopState {
+export interface MemoryShopState {
   shop: { name: string; myshopifyDomain: string; currencyCode: string; ianaTimezone: string };
   functionHandles: string[];
-  collections: FakeCollection[];
-  products: FakeProduct[];
+  collections: MemoryCollection[];
+  products: MemoryProduct[];
   /** Files of the live theme, for the account-block check. */
-  themeFiles: FakeThemeFile[];
-  customers: Map<string, FakeCustomer>;
-  validations: Map<string, FakeValidation>;
-  storeCredit: Map<string, FakeStoreCreditAccount>;
+  themeFiles: MemoryThemeFile[];
+  customers: Map<string, MemoryCustomer>;
+  validations: Map<string, MemoryValidation>;
+  storeCredit: Map<string, MemoryStoreCreditAccount>;
   nextId: number;
   /** Every operation name received, in order (for tests). */
   calls: string[];
@@ -129,13 +129,13 @@ const PRODUCTS: [string, number, (keyof typeof COLLECTION)[]][] = [
   ['Cutting board', 3400, ['kitchen']],
 ];
 
-function customer(id: number, firstName: string, lastName: string, email: string, tags: string[]): FakeCustomer {
+function customer(id: number, firstName: string, lastName: string, email: string, tags: string[]): MemoryCustomer {
   return { id: `gid://shopify/Customer/${id}`, email, firstName, lastName, tags, metafields: new Map() };
 }
 
 /** A fresh copy of the demo shop. Customer IDs are fixed so seeded app data can point at them. */
-export function createDemoShop(domain = DEMO_SHOP_DOMAIN): FakeShopState {
-  const customers = new Map<string, FakeCustomer>();
+export function createDemoShop(domain = DEMO_SHOP_DOMAIN): MemoryShopState {
+  const customers = new Map<string, MemoryCustomer>();
   let id = 7001;
   for (const [first, last] of STAFF) {
     const c = customer(id++, first, last, `${first.toLowerCase()}.${last.toLowerCase()}@fernhill.example`, ['staff']);
