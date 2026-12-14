@@ -6,14 +6,16 @@ import type { Shop } from '@prisma/client';
 import { readAllowanceSnapshot, readFunctionConfig } from '../../shared/function-config';
 import { validateEmployeeCsv } from '../../app/lib/employee-csv';
 import { parseGroupForm, parseSettingsForm } from '../../app/lib/forms';
-import type { AdminClient } from '../../app/services/admin-client.server';
+import { DEFAULT_MESSAGES, MESSAGE_KEYS } from '../../shared/messages';
+import { AdminApiError, type AdminClient } from '../../app/services/admin-client.server';
 import { addManualEntry, balanceFor, canUndo, undoManualEntry } from '../../app/services/allowances.server';
 import { auditEventsForExport, listAuditEvents } from '../../app/services/audit.server';
 import { queueEmail } from '../../app/services/email.server';
 import { importEmployees, undoImport } from '../../app/services/employees.server';
 import type { FakeAdminApi } from '../../app/services/fake-admin';
 import { saveGroup } from '../../app/services/groups.server';
-import { saveSettings, setupSteps } from '../../app/services/settings.server';
+import { runSettingsAction, settingsView } from '../../app/services/settings-page.server';
+import { currentMode, saveSettings, setupSteps } from '../../app/services/settings.server';
 import { enableCheckoutRules } from '../../app/services/sync.server';
 import { handleOrderCreated } from '../../app/services/webhooks.server';
 import { ACTOR, freshShop, prisma } from '../support/db';
@@ -172,6 +174,57 @@ describe('settings', () => {
     expect(readAllowanceSnapshot(fake.metafield(ANA, 'allowance'))).toMatchObject({ periodKey: '2026-11-Q' });
     const refused = await settings({ quarterStartMonth: '1' });
     expect(refused.ok).toBe(false);
+  });
+
+  it('turns the validation back on when Block is chosen while it is off, even if Block was the stored mode', async () => {
+    shop = await prisma.shop.update({
+      where: { domain: shop.domain },
+      data: { validationEnabled: false, enforcementMode: 'BLOCK' },
+    });
+    expect(currentMode(shop)).toBe('OFF');
+    await settings({ enforcementMode: 'BLOCK' });
+    expect(shop).toMatchObject({ validationEnabled: true, enforcementMode: 'BLOCK' });
+    expect(fake.state.validations.get(shop.validationId ?? '')?.enabled).toBe(true);
+  });
+
+  it('shows the theme block status, and leaves it unknown when the theme cannot be read', async () => {
+    expect((await settingsView(shop, admin, false)).accountBlockInTheme).toBe(true);
+    fake.state.themeFiles = [];
+    expect((await settingsView(shop, admin, false)).accountBlockInTheme).toBe(false);
+    const noThemeAccess: AdminClient = {
+      request: () => Promise.reject(new AdminApiError('Access denied for themes field', 'graphql', 1)),
+    };
+    expect((await settingsView(shop, noThemeAccess, false)).accountBlockInTheme).toBeNull();
+  });
+
+  it('lists every checkout message with its saved wording or the default', async () => {
+    await settings({ 'message.orderCap': 'Staff orders: {limit} max.' });
+    const { messages } = await settingsView(shop, admin, false);
+    expect(messages).toHaveLength(MESSAGE_KEYS.length);
+    expect(messages[0]).toMatchObject({ key: 'orderCap', value: 'Staff orders: {limit} max.' });
+    expect(messages[1]).toMatchObject({ key: 'quantity', value: DEFAULT_MESSAGES.quantity });
+  });
+
+  it('answers the page buttons: save errors by field, sync with a count, and unknown buttons', async () => {
+    const bad = await runSettingsAction(
+      shop,
+      admin,
+      ACTOR,
+      form({ intent: 'save', enforcementMode: 'BLOCK', 'message.orderCap': 'Up to {limt}' }),
+    );
+    expect(bad).toMatchObject({
+      ok: false,
+      status: 400,
+      errors: { 'message.orderCap': expect.stringContaining('{limt}') },
+    });
+    expect(await runSettingsAction(shop, admin, ACTOR, form({ intent: 'sync' }))).toEqual({
+      ok: true,
+      toast: 'Rules and 0 allowance balances sent to your store',
+    });
+    expect(await runSettingsAction(shop, admin, ACTOR, form({ intent: 'other' }))).toMatchObject({
+      ok: false,
+      status: 400,
+    });
   });
 
   it('ticks off the setup guide from real data', async () => {

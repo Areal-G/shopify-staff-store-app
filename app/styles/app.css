@@ -297,6 +297,21 @@ body {
 .row.top {
   align-items: flex-start;
 }
+.row.stack {
+  align-items: stretch;
+}
+.setting-row {
+  padding: 14px 16px;
+}
+.more > summary {
+  cursor: pointer;
+  color: var(--teal-dk);
+  font-weight: 550;
+  margin-bottom: 12px;
+}
+.more:not([open]) > summary {
+  margin-bottom: 0;
+}
 .foot {
   display: flex;
   align-items: center;
@@ -1355,7 +1370,7 @@ body {
   background: var(--ink);
   color: #fff;
   position: sticky;
-  top: 8px;
+  top: calc(var(--sticky-top, 0px) + 8px);
   z-index: 5;
 }
 .unsaved .btn {
@@ -1474,6 +1489,8 @@ body {
 
 /* ---------- the demo frame ---------- */
 .shell {
+  /* The demo frame's top bar height. The bar stays on screen, so sticky parts sit below it. */
+  --sticky-top: 52px;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -1483,7 +1500,7 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
-  height: 52px;
+  height: var(--sticky-top);
   padding: 0 16px;
   background: var(--ink);
   color: #e3e3e3;
@@ -1581,8 +1598,8 @@ body {
   gap: 2px;
   border-right: 1px solid #dedede;
   position: sticky;
-  top: 52px;
-  height: calc(100vh - 52px);
+  top: var(--sticky-top);
+  height: calc(100vh - var(--sticky-top));
   overflow-y: auto;
 }
 .ss .side-link {
@@ -1685,7 +1702,7 @@ body {
   .sidebar.open {
     display: flex;
     position: fixed;
-    top: 52px;
+    top: var(--sticky-top);
     left: 0;
     bottom: 0;
     z-index: 30;
@@ -1699,7 +1716,7 @@ body {
     background: #ebebeb;
     white-space: nowrap;
     position: sticky;
-    top: 52px;
+    top: var(--sticky-top);
     z-index: 15;
     scrollbar-width: none;
   }

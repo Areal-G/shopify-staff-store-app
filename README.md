@@ -170,8 +170,8 @@ You need a free Shopify Partner account and a development store. None of this co
    live Plus store, choose custom distribution for the app in the Dev Dashboard and open the install link it gives.
 
 The app asks for these scopes: `read_customers`, `write_customers` (tags, metafields, creating employees),
-`read_orders`, `read_products`, `read_validations`, `write_validations`,
-`read_store_credit_accounts`, `write_store_credit_account_transactions`.
+`read_orders`, `read_products`, `read_themes` (Settings checks that the account block is in the theme),
+`read_validations`, `write_validations`, `read_store_credit_accounts`, `write_store_credit_account_transactions`.
 
 ## Running the tests
 

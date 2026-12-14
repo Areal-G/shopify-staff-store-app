@@ -15,7 +15,7 @@ include_config_on_deploy = true
 # products: collection names for access rules
 # validations: the checkout validation that runs the Function, and its metafields
 # store credit: issuing allowances and top-ups as store credit
-scopes = "read_customers,write_customers,read_orders,read_products,read_validations,write_validations,read_store_credit_accounts,write_store_credit_account_transactions"
+scopes = "read_customers,write_customers,read_orders,read_products,read_themes,read_validations,write_validations,read_store_credit_accounts,write_store_credit_account_transactions"
 
 [auth]
 redirect_urls = ["https://example.com/auth/callback"]

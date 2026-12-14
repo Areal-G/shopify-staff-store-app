@@ -1,9 +1,9 @@
 // The settings page: what checkout does, periods, emails and the wording of checkout messages. Also the
 // first-run setup guide, whose steps tick themselves off from the store's data.
 
-import type { Shop } from '@prisma/client';
+import type { EnforcementMode, Shop } from '@prisma/client';
 import prisma from '../db.server';
-import { DEFAULT_MESSAGES, MESSAGE_KEYS } from '../../shared/messages';
+import { DEFAULT_MESSAGES, MESSAGE_KEYS, type MessageKey } from '../../shared/messages';
 import { storedMessages } from '../lib/function-config-builder';
 import type { FieldErrors, SettingsInput } from '../lib/forms';
 import { periodWindowAt } from '../lib/time-zones';
@@ -55,11 +55,12 @@ export async function saveSettings(
   }
 
   // Only wording that differs from the default is kept, so improved defaults reach stores that never changed them.
-  const messages = Object.fromEntries(
-    Object.entries({ ...storedMessages(shop.checkoutMessages), ...input.messages }).filter(
-      ([key, text]) => text !== DEFAULT_MESSAGES[key as keyof typeof DEFAULT_MESSAGES],
-    ),
-  );
+  const before = storedMessages(shop.checkoutMessages);
+  const messages: Partial<Record<MessageKey, string>> = {};
+  for (const key of MESSAGE_KEYS) {
+    const text = input.messages[key] ?? before[key];
+    if (text !== undefined && text !== DEFAULT_MESSAGES[key]) messages[key] = text;
+  }
   const changed: string[] = [];
   if (input.quarterStartMonth !== shop.quarterStartMonth) {
     changed.push(`quarters start in ${MONTHS[input.quarterStartMonth - 1] ?? ''}`);
@@ -76,10 +77,7 @@ export async function saveSettings(
   if (input.accountBlockEnabled !== shop.accountBlockEnabled) {
     changed.push(`balance on the account page ${input.accountBlockEnabled ? 'on' : 'off'}`);
   }
-  const before = storedMessages(shop.checkoutMessages);
-  const reworded = MESSAGE_KEYS.filter(
-    (key) => (before[key] ?? '') !== ((messages as Record<string, string>)[key] ?? ''),
-  );
+  const reworded = MESSAGE_KEYS.filter((key) => (before[key] ?? '') !== (messages[key] ?? ''));
   if (reworded.length)
     changed.push(`reworded ${String(reworded.length)} checkout ${reworded.length === 1 ? 'message' : 'messages'}`);
 
@@ -107,7 +105,7 @@ export async function saveSettings(
     return saved;
   });
 
-  if (input.enforcementMode !== shop.enforcementMode) {
+  if (input.enforcementMode !== currentMode(shop)) {
     updated = await setEnforcementMode(updated, admin, actor, input.enforcementMode);
   } else if (changed.length) {
     await pushFunctionConfigQuietly(updated, admin);
@@ -116,6 +114,14 @@ export async function saveSettings(
     await pushSnapshotsQuietly(updated, admin, {});
   }
   return { ok: true, shop: updated };
+}
+
+/**
+ * What checkout does right now. The stored mode only counts while the validation runs in the store, so a
+ * shop whose validation was switched off reads as Off and choosing Block turns it back on.
+ */
+export function currentMode(shop: Pick<Shop, 'enforcementMode' | 'validationEnabled'>): EnforcementMode {
+  return shop.validationEnabled ? shop.enforcementMode : 'OFF';
 }
 
 export interface SetupStep {
@@ -135,7 +141,7 @@ export async function setupSteps(shop: Shop): Promise<SetupStep[]> {
     { key: 'rule', done: rules > 0 },
     { key: 'employees', done: employees > 0 },
     { key: 'preview', done: shop.previewTriedAt !== null },
-    { key: 'checkout', done: shop.enforcementMode !== 'OFF' },
+    { key: 'checkout', done: currentMode(shop) !== 'OFF' },
   ];
 }
 
