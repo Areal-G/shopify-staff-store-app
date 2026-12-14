@@ -23,6 +23,7 @@ import { balancesFor, issueGroupStoreCredit } from '../services/allowances.serve
 import { requireAdmin } from '../services/context.server';
 import { deleteGroup, getGroup, saveGroup, setGroupEnabled } from '../services/groups.server';
 import { PERIOD_THIS } from '../services/overview.server';
+import { ruleCollectionTitles } from '../lib/rule-collections';
 
 const RESETS = [
   { value: 'MONTH', label: 'Month' },
@@ -110,7 +111,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     .filter((rule) => !rule.anyGroup && rule.allowedTags.includes(tag))
     .map((rule) => ({
       id: rule.id,
-      titles: (rule.collections as { title: string }[]).map((collection) => collection.title),
+      titles: ruleCollectionTitles(rule.collections),
       with: rule.allowedTags.filter((other) => other !== tag).map((other) => groupNames.get(other) ?? other),
     }));
 

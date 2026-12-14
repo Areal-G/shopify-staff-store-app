@@ -5,18 +5,9 @@ import { minorToDecimal } from '../../shared/money';
 import prisma from '../db.server';
 import { toCsv, zipFiles } from '../lib/export';
 import { actorLabel, personName } from '../lib/format';
+import { ruleCollectionTitles } from '../lib/rule-collections';
 
 const MAX_ROWS = 50_000;
-
-function collectionTitles(value: unknown): string {
-  if (!Array.isArray(value)) return '';
-  return value
-    .map((item: unknown) =>
-      typeof item === 'object' && item !== null && 'title' in item && typeof item.title === 'string' ? item.title : '',
-    )
-    .filter(Boolean)
-    .join('; ');
-}
 
 export async function exportAllData(shop: Shop, now = new Date()): Promise<Uint8Array<ArrayBuffer>> {
   const where = { shopDomain: shop.domain };
@@ -70,7 +61,7 @@ export async function exportAllData(shop: Shop, now = new Date()): Promise<Uint8
         content: toCsv(
           ['collections', 'allowed_tags', 'any_group', 'max_per_order', 'mode', 'message', 'on'],
           rules.map((rule) => [
-            collectionTitles(rule.collections),
+            ruleCollectionTitles(rule.collections).join('; '),
             rule.allowedTags.join('; '),
             rule.anyGroup,
             rule.maxPerOrder,

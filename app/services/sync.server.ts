@@ -8,6 +8,7 @@ import { buildFunctionConfig } from '../lib/function-config-builder';
 import type { AdminClient } from './admin-client.server';
 import { createValidation, setJsonMetafields, setValidationEnabled } from './admin-operations.server';
 import { audit } from './audit.server';
+import { ruleCollections } from '../lib/rule-collections';
 
 export const FUNCTION_HANDLE = 'staff-store-validation';
 export const VALIDATION_TITLE = 'Staff store rules';
@@ -22,7 +23,7 @@ export async function currentFunctionConfig(shop: Pick<Shop, 'domain'>, db: Db =
   return buildFunctionConfig(
     row.currency,
     groups,
-    rules.map((rule) => ({ ...rule, collections: rule.collections as { id: string; title: string }[] })),
+    rules.map((rule) => ({ ...rule, collections: ruleCollections(rule.collections) })),
     {
       mode: row.enforcementMode === 'WARN' ? 'WARN' : 'BLOCK',
       quarterStartMonth: row.quarterStartMonth,

@@ -10,6 +10,7 @@ import { startOfLocalDay, localDateAt } from '../lib/time-zones';
 import { listCollections } from '../services/admin-operations.server';
 import { requireAdmin } from '../services/context.server';
 import { deleteRule, listGroups, listRules, setRuleEnabled } from '../services/groups.server';
+import { ruleCollections } from '../lib/rule-collections';
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop, admin } = await requireAdmin(request);
@@ -34,14 +35,14 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const counts = new Map(collections.map((collection) => [collection.id, collection.productsCount]));
   return {
     rules: rules.map((rule) => {
-      const ruleCollections = rule.collections as { id: string; title: string }[];
+      const collectionsOfRule = ruleCollections(rule.collections);
       return {
         id: rule.id,
         enabled: rule.enabled,
         anyGroup: rule.anyGroup,
         groups: rule.allowedTags.map((tag) => names.get(tag) ?? tag),
-        collections: ruleCollections.map((collection) => collection.title),
-        products: ruleCollections.reduce((sum, collection) => sum + (counts.get(collection.id) ?? 0), 0),
+        collections: collectionsOfRule.map((collection) => collection.title),
+        products: collectionsOfRule.reduce((sum, collection) => sum + (counts.get(collection.id) ?? 0), 0),
         maxPerOrder: rule.maxPerOrder,
         mode: rule.mode,
         paused:

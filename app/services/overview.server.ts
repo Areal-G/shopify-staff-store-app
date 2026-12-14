@@ -8,6 +8,7 @@ import { balanceTotal, isLowBalance, netSpent } from '../lib/allowance';
 import { daysUntil, localDateAt, periodWindowAt, type PeriodWindow } from '../lib/time-zones';
 import { balancesFor, needsSettling } from './allowances.server';
 import { GROUP_ORDER } from './membership.server';
+import { ruleCollectionTitles } from '../lib/rule-collections';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -87,7 +88,7 @@ export async function groupUsage(shop: Shop, now = new Date()): Promise<GroupUsa
       ordersCents: group.allowanceCents === null ? spentCents : 0,
       lockedCollections: rules
         .filter((rule) => rule.allowedTags.length === 1 && rule.allowedTags[0] === group.customerTag)
-        .flatMap((rule) => (rule.collections as { title: string }[]).map((collection) => collection.title)),
+        .flatMap((rule) => ruleCollectionTitles(rule.collections)),
     };
   });
 }

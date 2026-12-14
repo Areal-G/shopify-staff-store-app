@@ -6,6 +6,7 @@ import { parseRuleForm, type FieldErrors } from '../lib/forms';
 import { listCollections } from '../services/admin-operations.server';
 import { requireAdmin } from '../services/context.server';
 import { deleteRule, getRule, listGroups, saveRule } from '../services/groups.server';
+import { ruleCollections } from '../lib/rule-collections';
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { shop, admin } = await requireAdmin(request);
@@ -16,7 +17,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     listGroups(shop.domain),
   ]);
   if (id && !rule) throw new Response('Rule not found', { status: 404 });
-  const saved = (rule?.collections ?? []) as { id: string; title: string }[];
+  const saved = ruleCollections(rule?.collections);
   // Collections picked earlier stay listed even when they are not in the first page from the store.
   const options = [
     ...collections,
@@ -73,7 +74,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const collections = await listCollections(admin);
   const existing = id ? await getRule(shop.domain, id) : null;
   const known = new Map(collections.map((item) => [item.id, item.title]));
-  for (const item of (existing?.collections ?? []) as { id: string; title: string }[]) {
+  for (const item of ruleCollections(existing?.collections)) {
     if (!known.has(item.id)) known.set(item.id, item.title);
   }
   const parsed = parseRuleForm(form, known);
