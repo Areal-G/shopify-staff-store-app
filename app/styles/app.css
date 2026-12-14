@@ -211,9 +211,13 @@ body {
   font-weight: 650;
   color: var(--ink);
 }
-.strong {
-  font-weight: 650;
+/* Ink unless a colour class says otherwise: .strong.c-teal stays teal. */
+.strong:not([class*='c-']) {
   color: var(--ink);
+}
+.strong,
+.ss a.strong {
+  font-weight: 650;
 }
 .big-figure {
   font-size: 36px;
