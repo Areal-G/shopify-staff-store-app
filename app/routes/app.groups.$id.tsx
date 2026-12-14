@@ -146,17 +146,19 @@ export default function GroupPage() {
               label={`Largest order (${currency})`}
               name="maxOrderValue"
               value={group?.maxOrderValue ?? ''}
-              details="Cart subtotal after discounts. Leave empty for no limit."
+              details="Cart subtotal after product discounts, before discount codes. Leave empty for no limit."
               error={errors.maxOrderValueCents}
             />
           </s-stack>
         </s-section>
-        <s-stack direction="inline" gap="base" justifyContent="end">
-          <s-button href="/app/groups">Cancel</s-button>
-          <s-button type="submit" variant="primary" loading={busy || undefined}>
-            {group ? 'Save group' : 'Create group'}
-          </s-button>
-        </s-stack>
+        <s-box paddingBlockStart="base">
+          <s-stack direction="inline" gap="base" justifyContent="end">
+            <s-button href="/app/groups">Cancel</s-button>
+            <s-button type="submit" variant="primary" loading={busy || undefined}>
+              {group ? 'Save group' : 'Create group'}
+            </s-button>
+          </s-stack>
+        </s-box>
       </Form>
 
       {group && (

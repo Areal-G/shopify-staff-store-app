@@ -181,11 +181,10 @@ export default function Overview() {
         ) : (
           <s-stack gap="small">
             {data.recent.map((event) => (
-              <s-stack key={event.id} direction="inline" gap="small" alignItems="baseline">
-                <s-text color="subdued">{event.when}</s-text>
-                <s-text>{event.summary}</s-text>
+              <s-paragraph key={event.id}>
+                <s-text color="subdued">{event.when}</s-text> {event.summary}{' '}
                 <s-text color="subdued">· {event.who}</s-text>
-              </s-stack>
+              </s-paragraph>
             ))}
             <s-link href="/app/audit">Open the audit log</s-link>
           </s-stack>

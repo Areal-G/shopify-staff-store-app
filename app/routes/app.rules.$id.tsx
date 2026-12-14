@@ -125,12 +125,14 @@ export default function RulePage() {
             />
           </s-stack>
         </s-section>
-        <s-stack direction="inline" gap="base" justifyContent="end">
-          <s-button href="/app/rules">Cancel</s-button>
-          <s-button type="submit" variant="primary" loading={busy || undefined}>
-            {rule ? 'Save rule' : 'Create rule'}
-          </s-button>
-        </s-stack>
+        <s-box paddingBlockStart="base">
+          <s-stack direction="inline" gap="base" justifyContent="end">
+            <s-button href="/app/rules">Cancel</s-button>
+            <s-button type="submit" variant="primary" loading={busy || undefined}>
+              {rule ? 'Save rule' : 'Create rule'}
+            </s-button>
+          </s-stack>
+        </s-box>
       </Form>
       {rule && (
         <s-section heading="More">
