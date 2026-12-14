@@ -5,7 +5,18 @@ import prisma from '../db.server';
 import { minorToDecimal, decimalToMinor } from '../../shared/money';
 import { DEFAULT_MESSAGES, fillMessage } from '../../shared/messages';
 import { formatLocalDate, type Period } from '../../shared/periods';
-import { Bar, Chip, DotChip, Field, Icon, PageHeader, RadioCard, Segmented } from '../components/ui';
+import {
+  Bar,
+  Chip,
+  DotChip,
+  Field,
+  Icon,
+  PageHeader,
+  RadioCard,
+  Segmented,
+  usageTone,
+  type BarTone,
+} from '../components/ui';
 import { date, money, moneyShort, plural } from '../lib/format';
 import { parseGroupForm, type FieldErrors } from '../lib/forms';
 import { storedMessages } from '../lib/function-config-builder';
@@ -204,6 +215,18 @@ function joinList(items: readonly string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1] ?? ''}`;
 }
 
+/** Amber and red always come with a word. */
+const USAGE_WORD: Record<BarTone, string> = { teal: '', info: '', warn: ' · Low', bad: ' · Over' };
+
+function usageBar(spentCents: number, totalCents: number, currency: string) {
+  const tone = usageTone(spentCents, totalCents);
+  return {
+    tone,
+    percent: totalCents > 0 ? (spentCents / totalCents) * 100 : 0,
+    label: `${moneyShort(spentCents, currency)} spent of ${moneyShort(totalCents, currency)}${USAGE_WORD[tone]}`,
+  };
+}
+
 export default function GroupPage() {
   const loaded = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
@@ -231,6 +254,7 @@ export default function GroupPage() {
   }, [result]);
 
   const { currency } = loaded;
+  const usage = loaded.usage ? usageBar(loaded.usage.spentCents, loaded.usage.totalCents, currency) : null;
   const isNew = loaded.id === null;
   const allowance = amountCents(values.allowance, currency);
   const orderCap = amountCents(values.maxOrderValue, currency);
@@ -607,23 +631,16 @@ export default function GroupPage() {
               </div>
             ) : null}
           </section>
-          {loaded.usage ? (
+          {loaded.usage && usage ? (
             <section className="card pad stack g10">
               <h2 className="h2">{loaded.periodThis.charAt(0).toUpperCase() + loaded.periodThis.slice(1)}</h2>
               <div className="num spread">
-                <span>{moneyShort(loaded.usage.spentCents, currency)} spent</span>
+                <span>
+                  {moneyShort(loaded.usage.spentCents, currency)} spent{USAGE_WORD[usage.tone]}
+                </span>
                 <span className="mut">of {moneyShort(loaded.usage.totalCents, currency)}</span>
               </div>
-              <Bar
-                percent={loaded.usage.totalCents ? (loaded.usage.spentCents / loaded.usage.totalCents) * 100 : 0}
-                tone={
-                  loaded.usage.spentCents > loaded.usage.totalCents
-                    ? 'bad'
-                    : loaded.usage.totalCents && loaded.usage.spentCents / loaded.usage.totalCents >= 0.75
-                      ? 'warn'
-                      : 'teal'
-                }
-              />
+              <Bar percent={usage.percent} tone={usage.tone} label={usage.label} />
               <div className="sm mut">
                 {plural(loaded.usage.low, 'person is', 'people are')} under 10% left · {loaded.usage.over} over
               </div>
