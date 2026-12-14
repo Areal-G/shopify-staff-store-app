@@ -125,6 +125,13 @@ export async function importEmployees(
         customerTags = customer.tags;
       } else {
         const customer = await findCustomerByEmail(admin, row.email);
+        if (customer && !customer.verifiedEmail) {
+          // Anyone can sign up on the storefront with a colleague's address; tagging that account would hand
+          // it the colleague's access and allowance.
+          throw new RowError(
+            'A Shopify customer has this email but never confirmed it. Check it is theirs, then put its customer ID in the file.',
+          );
+        }
         if (customer) {
           customerId = customer.id;
           customerTags = customer.tags;
@@ -193,7 +200,8 @@ export async function importEmployees(
               ? 'That Shopify customer is already linked to another employee'
               : 'Could not be saved';
       if (!(error instanceof RowError) && !(error instanceof AdminApiError) && !isUniqueViolation(error)) {
-        console.error('[import] row failed', error);
+        // The error's message can hold the row's email and names; log the code only.
+        console.error('[import] row failed', error instanceof Error ? error.name : 'unknown', errorCode(error));
       }
       outcome.failed.push({ line: row.line, email: row.email, message });
     }
@@ -241,6 +249,10 @@ export async function removeAccess(shop: Shop, admin: AdminClient, actor: string
 }
 
 class RowError extends Error {}
+
+function errorCode(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined;
+}
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';

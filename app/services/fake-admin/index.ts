@@ -29,6 +29,7 @@ function customerNode(customer: FakeCustomer) {
     firstName: customer.firstName,
     lastName: customer.lastName,
     tags: [...customer.tags],
+    verifiedEmail: customer.verifiedEmail ?? true,
     defaultEmailAddress: { emailAddress: customer.email },
   };
 }
@@ -114,6 +115,23 @@ const HANDLERS: Record<string, Handler> = {
     const email = /^email:"(.*)"$/.exec(str(query))?.[1]?.toLowerCase();
     const match = [...state.customers.values()].find((customer) => customer.email.toLowerCase() === email);
     return { customers: { nodes: match ? [customerNode(match)] : [] } };
+  },
+
+  CustomersByTag: (state, { query, after }) => {
+    const tag = /^tag:"(.*)"$/.exec(str(query))?.[1]?.toLowerCase() ?? '';
+    const matches = [...state.customers.values()].filter((customer) =>
+      customer.tags.some((candidate) => candidate.toLowerCase() === tag),
+    );
+    // Pages of 250, with the index as the cursor.
+    const start = after ? Number(str(after)) : 0;
+    const page = matches.slice(start, start + 250);
+    const end = start + page.length;
+    return {
+      customers: {
+        nodes: page.map(customerNode),
+        pageInfo: { hasNextPage: end < matches.length, endCursor: page.length ? String(end) : null },
+      },
+    };
   },
 
   CustomerById: (state, { id }) => {

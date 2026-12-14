@@ -8,6 +8,8 @@ export interface FakeCustomer {
   firstName: string | null;
   lastName: string | null;
   tags: string[];
+  /** Defaults to true; false for a storefront sign-up nobody confirmed. */
+  verifiedEmail?: boolean;
   metafields: Map<string, { type: string; value: string }>;
 }
 

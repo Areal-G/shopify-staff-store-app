@@ -8,6 +8,7 @@ import type {
   CustomerByEmailQuery,
   CustomerByIdQuery,
   CustomerCreateMutation,
+  CustomersByTagQuery,
   MetafieldsSetMutation,
   ShopInfoQuery,
   StoreCreditCreditMutation,
@@ -52,6 +53,7 @@ export const CUSTOMER_BY_EMAIL = `#graphql
         firstName
         lastName
         tags
+        verifiedEmail
         defaultEmailAddress {
           emailAddress
         }
@@ -67,8 +69,30 @@ export const CUSTOMER_BY_ID = `#graphql
       firstName
       lastName
       tags
+      verifiedEmail
       defaultEmailAddress {
         emailAddress
+      }
+    }
+  }
+`;
+
+export const CUSTOMERS_BY_TAG = `#graphql
+  query CustomersByTag($query: String!, $after: String) {
+    customers(first: 250, query: $query, after: $after) {
+      nodes {
+        id
+        firstName
+        lastName
+        tags
+        verifiedEmail
+        defaultEmailAddress {
+          emailAddress
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
       }
     }
   }
@@ -224,6 +248,8 @@ export interface ShopifyCustomer {
   firstName: string | null;
   lastName: string | null;
   tags: string[];
+  /** False for an address nobody has confirmed (a storefront sign-up that was never verified). */
+  verifiedEmail: boolean;
 }
 
 type CustomerNode = NonNullable<CustomerByIdQuery['customer']>;
@@ -235,6 +261,7 @@ function toCustomer(node: CustomerNode): ShopifyCustomer {
     firstName: node.firstName ?? null,
     lastName: node.lastName ?? null,
     tags: node.tags,
+    verifiedEmail: node.verifiedEmail,
   };
 }
 
@@ -262,6 +289,21 @@ export async function findCustomerByEmail(admin: AdminClient, email: string): Pr
   if (!node) return null;
   const customer = toCustomer(node);
   return customer.email?.toLowerCase() === email.toLowerCase() ? customer : null;
+}
+
+/** Every customer carrying a tag, 250 per page. */
+export async function findCustomersByTag(admin: AdminClient, tag: string): Promise<ShopifyCustomer[]> {
+  const customers: ShopifyCustomer[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const data: CustomersByTagQuery = await admin.request<CustomersByTagQuery>(CUSTOMERS_BY_TAG, {
+      query: `tag:"${tag.replace(/["\\]/g, '')}"`,
+      after,
+    });
+    customers.push(...data.customers.nodes.map(toCustomer));
+    if (!data.customers.pageInfo.hasNextPage) return customers;
+    after = data.customers.pageInfo.endCursor ?? null;
+  }
 }
 
 export async function fetchCustomer(admin: AdminClient, id: string): Promise<ShopifyCustomer | null> {

@@ -24,7 +24,7 @@ export type CustomerByEmailQueryVariables = AdminTypes.Exact<{
 
 
 export type CustomerByEmailQuery = { customers: { nodes: Array<(
-      Pick<AdminTypes.Customer, 'id' | 'firstName' | 'lastName' | 'tags'>
+      Pick<AdminTypes.Customer, 'id' | 'firstName' | 'lastName' | 'tags' | 'verifiedEmail'>
       & { defaultEmailAddress?: AdminTypes.Maybe<Pick<AdminTypes.CustomerEmailAddress, 'emailAddress'>> }
     )> } };
 
@@ -34,9 +34,20 @@ export type CustomerByIdQueryVariables = AdminTypes.Exact<{
 
 
 export type CustomerByIdQuery = { customer?: AdminTypes.Maybe<(
-    Pick<AdminTypes.Customer, 'id' | 'firstName' | 'lastName' | 'tags'>
+    Pick<AdminTypes.Customer, 'id' | 'firstName' | 'lastName' | 'tags' | 'verifiedEmail'>
     & { defaultEmailAddress?: AdminTypes.Maybe<Pick<AdminTypes.CustomerEmailAddress, 'emailAddress'>> }
   )> };
+
+export type CustomersByTagQueryVariables = AdminTypes.Exact<{
+  query: AdminTypes.Scalars['String']['input'];
+  after?: AdminTypes.InputMaybe<AdminTypes.Scalars['String']['input']>;
+}>;
+
+
+export type CustomersByTagQuery = { customers: { nodes: Array<(
+      Pick<AdminTypes.Customer, 'id' | 'firstName' | 'lastName' | 'tags' | 'verifiedEmail'>
+      & { defaultEmailAddress?: AdminTypes.Maybe<Pick<AdminTypes.CustomerEmailAddress, 'emailAddress'>> }
+    )>, pageInfo: Pick<AdminTypes.PageInfo, 'hasNextPage' | 'endCursor'> } };
 
 export type CustomerCreateMutationVariables = AdminTypes.Exact<{
   input: AdminTypes.CustomerInput;
@@ -108,8 +119,9 @@ export type StoreCreditDebitMutation = { storeCreditAccountDebit?: AdminTypes.Ma
 interface GeneratedQueryTypes {
   "#graphql\n  query ShopInfo {\n    shop {\n      name\n      myshopifyDomain\n      currencyCode\n      ianaTimezone\n    }\n  }\n": {return: ShopInfoQuery, variables: ShopInfoQueryVariables},
   "#graphql\n  query CollectionsList($query: String) {\n    collections(first: 100, query: $query, sortKey: TITLE) {\n      nodes {\n        id\n        title\n        productsCount {\n          count\n        }\n      }\n    }\n  }\n": {return: CollectionsListQuery, variables: CollectionsListQueryVariables},
-  "#graphql\n  query CustomerByEmail($query: String!) {\n    customers(first: 1, query: $query) {\n      nodes {\n        id\n        firstName\n        lastName\n        tags\n        defaultEmailAddress {\n          emailAddress\n        }\n      }\n    }\n  }\n": {return: CustomerByEmailQuery, variables: CustomerByEmailQueryVariables},
-  "#graphql\n  query CustomerById($id: ID!) {\n    customer(id: $id) {\n      id\n      firstName\n      lastName\n      tags\n      defaultEmailAddress {\n        emailAddress\n      }\n    }\n  }\n": {return: CustomerByIdQuery, variables: CustomerByIdQueryVariables},
+  "#graphql\n  query CustomerByEmail($query: String!) {\n    customers(first: 1, query: $query) {\n      nodes {\n        id\n        firstName\n        lastName\n        tags\n        verifiedEmail\n        defaultEmailAddress {\n          emailAddress\n        }\n      }\n    }\n  }\n": {return: CustomerByEmailQuery, variables: CustomerByEmailQueryVariables},
+  "#graphql\n  query CustomerById($id: ID!) {\n    customer(id: $id) {\n      id\n      firstName\n      lastName\n      tags\n      verifiedEmail\n      defaultEmailAddress {\n        emailAddress\n      }\n    }\n  }\n": {return: CustomerByIdQuery, variables: CustomerByIdQueryVariables},
+  "#graphql\n  query CustomersByTag($query: String!, $after: String) {\n    customers(first: 250, query: $query, after: $after) {\n      nodes {\n        id\n        firstName\n        lastName\n        tags\n        verifiedEmail\n        defaultEmailAddress {\n          emailAddress\n        }\n      }\n      pageInfo {\n        hasNextPage\n        endCursor\n      }\n    }\n  }\n": {return: CustomersByTagQuery, variables: CustomersByTagQueryVariables},
 }
 
 interface GeneratedMutationTypes {
