@@ -290,7 +290,7 @@ export default function GroupPage() {
     <div className="page">
       {dirty && !isNew ? (
         <div className="unsaved" role="region" aria-label="Unsaved changes">
-          <Icon name="alert" size={16} color="#ffd6a4" />
+          <Icon name="alert" size={16} className="c-on-ink-warn" />
           <span className="grow" style={{ fontWeight: 600 }}>
             Unsaved changes to {loaded.savedName}
           </span>
@@ -568,7 +568,7 @@ export default function GroupPage() {
         <aside className="col-side sticky-side">
           <section className="card pad stack g12">
             <h2 className="h2">In plain words</h2>
-            <p style={{ fontSize: 14, lineHeight: '22px', color: '#1a1a1a' }}>
+            <p className="lead">
               Everyone tagged <strong>{tag}</strong>{' '}
               {clauses.length === 0 ? (
                 <>shops with no allowance or limits.</>
@@ -593,7 +593,7 @@ export default function GroupPage() {
               ))}
             </p>
             {overMessage ? (
-              <div className="stack g8" style={{ borderTop: '1px solid #ebebeb', paddingTop: 12 }}>
+              <div className="stack g8 divided-top">
                 <div className="sm mut" style={{ fontWeight: 600 }}>
                   What a shopper sees if they go over
                 </div>

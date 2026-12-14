@@ -61,14 +61,14 @@ export function CartCard({
       {view.cart.map((line) => (
         <div key={line.number} className="row top">
           <span className="thumb">
-            <Icon name="products" size={18} color="#8a8a8a" />
+            <Icon name="products" size={18} className="c-faint" />
           </span>
           <div className="grow" style={{ minWidth: 0 }}>
             <div className="strong ink">{line.title}</div>
             <div className="sm mut">{line.collection}</div>
             {line.notes.map((note) => (
               <div key={note} className="sm bad-text inline g6" style={{ marginTop: 4 }}>
-                <Icon name="alert" size={13} color="#8e1f0b" />
+                <Icon name="alert" size={13} className="c-bad" />
                 {note}
               </div>
             ))}

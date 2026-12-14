@@ -212,7 +212,9 @@ function Steps({ current }: { current: number }) {
         const state = step < current ? 'done' : step === current ? 'now' : '';
         return (
           <li key={name} className={state} aria-current={step === current ? 'step' : undefined}>
-            <span className="steps__mark">{step < current ? <Icon name="check" size={13} color="#fff" /> : step}</span>
+            <span className="steps__mark">
+              {step < current ? <Icon name="check" size={13} className="c-white" /> : step}
+            </span>
             {name}
           </li>
         );
@@ -254,7 +256,7 @@ export default function ImportEmployees() {
   const undoBanner =
     recent && step !== 2 ? (
       <section className="card pad note-info inline g12" style={{ flexWrap: 'wrap' }}>
-        <Icon name="undo" size={16} color="#2b3a9e" />
+        <Icon name="undo" size={16} className="c-info" />
         <span className="grow">
           <strong>{recent.fileName}</strong> was imported {softDay(recent.when)} ({recent.created} new,{' '}
           {plural(recent.updated, 'update')}). You can undo it until {softDay(recent.until)}.
@@ -297,7 +299,7 @@ export default function ImportEmployees() {
         <>
           <section className="card pad stack g12">
             <div className="inline g10">
-              <Icon name="checkc" size={20} color="#1a7f4f" />
+              <Icon name="checkc" size={20} className="c-ok" />
               <h2 className="h2">
                 Imported {result.fileName}: {result.outcome.created} new, {plural(result.outcome.updated, 'update')}
               </h2>
@@ -351,23 +353,17 @@ export default function ImportEmployees() {
               </div>
             </div>
             <div className="card pad16">
-              <div className="sm strong" style={{ color: '#2b3a9e' }}>
-                New people
-              </div>
+              <div className="sm strong c-info">New people</div>
               <div className="stat-figure num">{result.counts.new}</div>
               <div className="sm mut">get the tag and an allowance</div>
             </div>
             <div className="card pad16">
-              <div className="sm strong" style={{ color: '#0b5a4e' }}>
-                Updates
-              </div>
+              <div className="sm strong c-teal">Updates</div>
               <div className="stat-figure num">{result.counts.update}</div>
               <div className="sm mut">group or name changes</div>
             </div>
-            <div className="card pad16" style={result.counts.fix ? { boxShadow: '0 0 0 1px #f5c2bc' } : undefined}>
-              <div className="sm strong" style={{ color: result.counts.fix ? '#8e1f0b' : undefined }}>
-                Need fixing
-              </div>
+            <div className={result.counts.fix ? 'card pad16 bad-ring' : 'card pad16'}>
+              <div className={result.counts.fix ? 'sm strong c-bad' : 'sm strong'}>Need fixing</div>
               <div className="stat-figure num">{result.counts.fix}</div>
               <div className="sm mut">skipped unless fixed</div>
             </div>
@@ -489,7 +485,7 @@ export default function ImportEmployees() {
               Email new people a link to the staff store
             </label>
             <span className="sm mut inline g4">
-              <Icon name="undo" size={13} color="#616161" />
+              <Icon name="undo" size={13} className="c-muted" />
               You can undo the whole import for 24 hours.
             </span>
             {result.counts.fix > 0 ? (
@@ -570,7 +566,7 @@ export default function ImportEmployees() {
                   {groups.map((group) => group.name).join(', ')}.
                 </p>
                 <label className="drop">
-                  <Icon name="upload" size={20} color="#616161" />
+                  <Icon name="upload" size={20} className="c-muted" />
                   {chosen ? (
                     <span>
                       <span className="file-name">{chosen}</span> · choose another

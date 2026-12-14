@@ -135,10 +135,7 @@ export default function Rules() {
               <span />
             </label>
             <div className="grow">
-              <div
-                className="inline g6"
-                style={{ fontSize: 14, lineHeight: '22px', color: rule.enabled ? '#1a1a1a' : '#616161' }}
-              >
+              <div className={rule.enabled ? 'inline g6 lead' : 'inline g6 lead c-muted'}>
                 {rule.anyGroup ? 'Anyone in a group' : <>Only {joinNames(rule.groups)}</>} can buy from{' '}
                 {rule.collections.map((title) => (
                   <Chip key={title} tone="info">

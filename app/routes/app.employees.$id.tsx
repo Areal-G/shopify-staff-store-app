@@ -208,6 +208,8 @@ const CREDIT_CHIP = {
 } as const;
 
 const SEGMENT_SHADES = [1, 0.75, 0.55, 0.4];
+/** Orders from before the ones the bar names, all in one light segment. */
+const EARLIER_SHADE = 0.3;
 
 export default function EmployeePage() {
   const view = useLoaderData<typeof loader>();
@@ -295,7 +297,7 @@ export default function EmployeePage() {
                   <h2 className="h2">{group.period === 'NEVER' ? 'Allowance' : `Allowance · ${balance.label}`}</h2>
                   {balance.resets ? (
                     <span className="sm mut inline g4">
-                      <Icon name="clock" size={13} color="#616161" />
+                      <Icon name="clock" size={13} className="c-muted" />
                       Resets {balance.resets} · in {plural(balance.resetsInDays ?? 0, 'day')}
                     </span>
                   ) : (
@@ -333,7 +335,7 @@ export default function EmployeePage() {
                     <div
                       style={{
                         width: `${String((earlier / Math.max(total, balance.spentCents)) * 100)}%`,
-                        opacity: 0.3,
+                        opacity: EARLIER_SHADE,
                       }}
                     />
                   ) : null}
@@ -342,48 +344,38 @@ export default function EmployeePage() {
                   {shown.map((order, index) => (
                     <span key={order.id} className="inline g6">
                       <span
-                        className="legend-dot"
-                        style={{ background: '#0f766e', opacity: SEGMENT_SHADES[index % SEGMENT_SHADES.length] }}
+                        className="legend-dot teal"
+                        style={{ opacity: SEGMENT_SHADES[index % SEGMENT_SHADES.length] }}
                       />
                       Order {order.name} {moneyShort(order.cents, currency)}
                     </span>
                   ))}
                   {earlier > 0 ? (
                     <span className="inline g6">
-                      <span className="legend-dot" style={{ background: '#0f766e', opacity: 0.3 }} />
+                      <span className="legend-dot teal" style={{ opacity: EARLIER_SHADE }} />
                       Earlier orders {moneyShort(earlier, currency)}
                     </span>
                   ) : null}
                   <span className="inline g6">
-                    <span
-                      className="legend-dot"
-                      style={{ background: '#ebebeb', boxShadow: 'inset 0 0 0 1px #d4d4d4' }}
-                    />
+                    <span className="legend-dot left" />
                     Left {moneyShort(Math.max(0, balance.leftCents), currency)}
                   </span>
                 </div>
                 <div className="figures-4">
                   <div>
                     <div className="sm mut">{group.name} allowance</div>
-                    <div className="num strong" style={{ fontSize: 15, marginTop: 2 }}>
-                      {money(balance.allowanceCents ?? 0, currency)}
-                    </div>
+                    <div className="num strong figure-sm">{money(balance.allowanceCents ?? 0, currency)}</div>
                   </div>
                   <div>
                     <div className="sm mut">Top-ups</div>
-                    <div
-                      className="num strong"
-                      style={{ fontSize: 15, marginTop: 2, color: balance.topUpsCents ? '#0b5a4e' : undefined }}
-                    >
+                    <div className={balance.topUpsCents ? 'num strong figure-sm c-teal' : 'num strong figure-sm'}>
                       {balance.topUpsCents > 0 ? '+' : balance.topUpsCents < 0 ? '−' : ''}
                       {money(Math.abs(balance.topUpsCents), currency)}
                     </div>
                   </div>
                   <div>
                     <div className="sm mut">Spent</div>
-                    <div className="num strong" style={{ fontSize: 15, marginTop: 2 }}>
-                      {money(balance.spentCents, currency)}
-                    </div>
+                    <div className="num strong figure-sm">{money(balance.spentCents, currency)}</div>
                   </div>
                   <div>
                     <div className="sm mut">Limits</div>
@@ -451,10 +443,7 @@ export default function EmployeePage() {
                     </button>
                   </Form>
                 ) : null}
-                <span
-                  className="num"
-                  style={{ fontWeight: 650, color: item.tone === 'plus' ? '#0b5a4e' : '#1a1a1a', whiteSpace: 'nowrap' }}
-                >
+                <span className={item.tone === 'plus' ? 'num strong nowrap c-teal' : 'num strong nowrap'}>
                   {item.amount}
                 </span>
               </div>
@@ -534,20 +523,20 @@ export default function EmployeePage() {
             {employee.customerNumber ? (
               group && employee.tags.includes(group.tag) ? (
                 <div className="inline g8 sm">
-                  <Icon name="checkc" size={16} color="#1a7f4f" />
+                  <Icon name="checkc" size={16} className="c-ok" />
                   <span>
                     Tag <strong>{group.tag}</strong> is on their customer
                   </span>
                 </div>
               ) : (
                 <div className="inline g8 sm">
-                  <Icon name="info" size={16} color="#616161" />
+                  <Icon name="info" size={16} className="c-muted" />
                   <span>No group tag on their customer</span>
                 </div>
               )
             ) : (
               <div className="inline g8 sm" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                <Icon name="alert" size={16} color="#8e1f0b" />
+                <Icon name="alert" size={16} className="c-bad" />
                 <span>
                   No store account yet, so checkout can&apos;t see their group. They are linked when they sign up with
                   this email.
@@ -555,7 +544,7 @@ export default function EmployeePage() {
               </div>
             )}
             <div className="inline g8 sm">
-              <Icon name="mail" size={16} color="#616161" />
+              <Icon name="mail" size={16} className="c-muted" />
               Low-balance email: {view.lowBalanceEmail ? 'on' : 'off'}{' '}
               <Link to="/app/settings#emails" className="sm">
                 Change

@@ -67,9 +67,7 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
           <span className="topbar__tile hide-phone" aria-hidden="true">
             FS
           </span>
-          <span className="topbar__brand-name" style={{ fontWeight: 650, color: '#fff' }}>
-            {shopName}
-          </span>
+          <span className="topbar__brand-name">{shopName}</span>
         </div>
         <span className="topbar__app">Staff Store</span>
         <label className="topbar__search">
@@ -85,12 +83,7 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
           <Icon name="bell" size={17} />
         </button>
         <div className="topbar__me hide-phone">
-          <span
-            className="avatar"
-            style={{ width: 28, height: 28, background: '#c4b5fd', color: '#2e1065', fontSize: 11 }}
-          >
-            MO
-          </span>
+          <span className="avatar me">MO</span>
           <span>Mia Ortiz</span>
         </div>
       </header>
@@ -105,18 +98,18 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
         <nav className={menuOpen ? 'sidebar open' : 'sidebar'} aria-label="Store">
           {STORE_LINKS.map((link) => (
             <span key={link.label} className="side-link" aria-disabled="true">
-              <Icon name={link.icon} size={16} color="#4a4a4a" />
+              <Icon name={link.icon} size={16} className="c-text2" />
               {link.label}
               {link.badge ? <span className="side-badge num">{link.badge}</span> : null}
             </span>
           ))}
           <div className="side-apps">
             Apps
-            <Icon name="chev" size={14} color="#616161" />
+            <Icon name="chev" size={14} className="c-muted" />
           </div>
-          <Link to="/app" className="side-link" style={{ color: '#1a1a1a', fontWeight: 650 }}>
+          <Link to="/app" className="side-link this-app">
             <span className="app-mark">
-              <Icon name="bagcheck" size={12} color="#fff" stroke={2.4} />
+              <Icon name="bagcheck" size={12} className="c-white" stroke={2.4} />
             </span>
             Staff Store
           </Link>
@@ -132,7 +125,7 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
           ))}
           <div style={{ marginTop: 'auto', paddingTop: 24 }}>
             <span className="side-link" aria-disabled="true">
-              <Icon name="gear" size={16} color="#4a4a4a" />
+              <Icon name="gear" size={16} className="c-text2" />
               Settings
             </span>
           </div>

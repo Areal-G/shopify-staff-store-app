@@ -54,24 +54,26 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
+/** Icons draw in the text colour; a colour class (c-muted, c-bad, ...) from app.css changes it. */
 export function Icon({
   name,
   size = 16,
-  color = 'currentColor',
   stroke = 2,
+  className,
 }: {
   name: IconName;
   size?: number;
-  color?: string;
   stroke?: number;
+  className?: string;
 }) {
   return (
     <svg
+      className={className}
       width={size}
       height={size}
       viewBox="0 0 24 24"
       fill="none"
-      stroke={color}
+      stroke="currentColor"
       strokeWidth={stroke}
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -125,28 +127,18 @@ export function Bar({
   );
 }
 
-const AVATAR_COLOURS: [string, string][] = [
-  ['#fed7aa', '#7c2d12'],
-  ['#e9d5ff', '#581c87'],
-  ['#fbcfe8', '#831843'],
-  ['#dbeafe', '#1e3a8a'],
-  ['#d1fae5', '#065f46'],
-  ['#fde68a', '#713f12'],
-  ['#e0e7ff', '#3730a3'],
-  ['#cffafe', '#155e75'],
-];
+/** How many avatar colour pairs app.css defines (.avatar.av-0 to .av-7). */
+const AVATAR_SHADES = 8;
 
 export function Avatar({ initials, size = 32, muted = false }: { initials: string; size?: number; muted?: boolean }) {
   let hash = 0;
   for (const char of initials) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  const [background, color] = muted
-    ? ['#f1f1f1', '#4a4a4a']
-    : (AVATAR_COLOURS[hash % AVATAR_COLOURS.length] ?? ['#dbeafe', '#1e3a8a']);
+  const shade = muted ? 'muted' : `av-${String(hash % AVATAR_SHADES)}`;
   return (
     <span
-      className="avatar"
+      className={`avatar ${shade}`}
       aria-hidden="true"
-      style={{ width: size, height: size, background, color, fontSize: Math.round(size * 0.36) }}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
     >
       {initials}
     </span>

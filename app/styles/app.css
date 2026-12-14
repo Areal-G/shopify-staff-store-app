@@ -29,6 +29,96 @@
   --credit-bg: #fdeef6;
   --indigo: #4338ca;
   --indigo-bg: #eef0ff;
+  --text-2: #4a4a4a;
+  --border-strong: #d4d4d4;
+  --ok-icon: #1a7f4f;
+  --bad-line: #f5c2bc;
+  --warn-soft: #fff8e6;
+  --warn-on-ink: #ffd6a4;
+  --teal-tint: #f7fbfa;
+  --teal-300: #5eb3a5;
+  --teal-200: #99d1c6;
+  --teal-400: #3b9a8a;
+  --teal-150: #c7e6df;
+}
+
+/* ---------- text colours from the tokens (icons draw in currentColor) ---------- */
+.c-ink {
+  color: var(--ink);
+}
+.c-text {
+  color: var(--text);
+}
+.c-text2 {
+  color: var(--text-2);
+}
+.c-muted {
+  color: var(--muted);
+}
+.c-faint {
+  color: var(--faint);
+}
+.c-bad {
+  color: var(--bad-tx);
+}
+.c-warn {
+  color: var(--warn-tx);
+}
+.c-ok {
+  color: var(--ok-icon);
+}
+.c-info {
+  color: var(--info-tx);
+}
+.c-teal {
+  color: var(--teal-dk);
+}
+.c-credit {
+  color: var(--credit-tx);
+}
+.c-white {
+  color: #fff;
+}
+.c-on-ink-warn {
+  color: var(--warn-on-ink);
+}
+
+/* ---------- avatar colour pairs, picked from the initials ---------- */
+.avatar.av-0 {
+  background: #fed7aa;
+  color: #7c2d12;
+}
+.avatar.av-1 {
+  background: #e9d5ff;
+  color: #581c87;
+}
+.avatar.av-2 {
+  background: #fbcfe8;
+  color: #831843;
+}
+.avatar.av-3 {
+  background: #dbeafe;
+  color: #1e3a8a;
+}
+.avatar.av-4 {
+  background: #d1fae5;
+  color: #065f46;
+}
+.avatar.av-5 {
+  background: #fde68a;
+  color: #713f12;
+}
+.avatar.av-6 {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+.avatar.av-7 {
+  background: #cffafe;
+  color: #155e75;
+}
+.avatar.muted {
+  background: var(--ground);
+  color: var(--text-2);
 }
 
 html,
@@ -1760,4 +1850,165 @@ body {
   .only-phone {
     display: none !important;
   }
+}
+
+/* ---------- layout helpers ---------- */
+.medium {
+  font-weight: 550;
+}
+.min0 {
+  min-width: 0;
+}
+.inline.top {
+  align-items: flex-start;
+}
+.nowrap-row {
+  flex-wrap: nowrap;
+}
+.bare-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cols.stretch {
+  align-items: stretch;
+}
+
+/* ---------- overview ---------- */
+.attention-head {
+  padding: 12px 16px;
+  background: var(--warn-soft);
+}
+.attention-row {
+  padding: 10px 16px;
+}
+.chart-card {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+.groups-card {
+  flex: 2 1 480px;
+  min-width: 0;
+}
+.chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 8px 12px 0;
+  border-bottom: 1px solid var(--divider);
+}
+.chart__month {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.chart__stack {
+  width: 56px;
+  height: 180px;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+}
+.chart__part {
+  border-radius: 2px;
+}
+.chart__part:first-child {
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+}
+.chart__part:last-child {
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+}
+.shade-0 {
+  background: var(--teal);
+}
+.shade-1 {
+  background: var(--teal-300);
+}
+.shade-2 {
+  background: var(--teal-200);
+}
+.shade-3 {
+  background: var(--teal-400);
+}
+.shade-4 {
+  background: var(--teal-150);
+}
+.group-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 14px 16px;
+}
+.reset-note {
+  background: var(--subdued);
+}
+.setup-card {
+  gap: 0;
+}
+.setup-step {
+  padding: 14px 16px;
+}
+.setup-step.now {
+  background: var(--teal-tint);
+}
+.setup-step__title {
+  font-weight: 650;
+  color: var(--text);
+}
+.setup-step.now .setup-step__title {
+  color: var(--ink);
+}
+.setup-step.done .setup-step__title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.setup-step__actions {
+  margin-top: 10px;
+}
+
+/* ---------- small pieces once styled inline ---------- */
+.topbar__brand-name {
+  font-weight: 650;
+  color: #fff;
+}
+.avatar.me {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+  background: #c4b5fd;
+  color: #2e1065;
+}
+.side-link.this-app {
+  color: var(--ink);
+  font-weight: 650;
+}
+.picker__option.divided {
+  border-top: 1px solid var(--divider);
+}
+.lead {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ink);
+}
+.divided-top {
+  border-top: 1px solid var(--divider);
+  padding-top: 12px;
+}
+.bad-ring {
+  box-shadow: 0 0 0 1px var(--bad-line);
+}
+.legend-dot.teal {
+  background: var(--teal);
+}
+.legend-dot.left {
+  background: var(--divider);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.figure-sm {
+  font-size: 15px;
+  margin-top: 2px;
 }

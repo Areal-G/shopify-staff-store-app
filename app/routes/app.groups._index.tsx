@@ -225,7 +225,7 @@ export default function Groups() {
             </table>
           </div>
           <div className="foot sm mut">
-            <Icon name="info" size={14} color="#616161" />
+            <Icon name="info" size={14} className="c-muted" />
             <span>
               A customer with two group tags gets the group with the lower priority number.
               {data.priorityExample ? ` ${data.priorityExample}` : ''}

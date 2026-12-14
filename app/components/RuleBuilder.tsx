@@ -112,7 +112,7 @@ export function RuleBuilder({
             ) : (
               <span className="mut">Pick groups</span>
             )}
-            <Icon name="down" size={14} color="#616161" />
+            <Icon name="down" size={14} className="c-muted" />
           </summary>
           <div className="menu__list" role="group" aria-label="Groups that can buy">
             {groups.map((group) => (
@@ -128,7 +128,7 @@ export function RuleBuilder({
                 {group.name} <span className="mut sm">tag: {group.tag}</span>
               </label>
             ))}
-            <label className="picker__option" style={{ borderTop: '1px solid #ebebeb' }}>
+            <label className="picker__option divided">
               <input
                 type="checkbox"
                 className="check"
@@ -193,7 +193,7 @@ export function RuleBuilder({
             ) : (
               <span className="mut">Pick a collection</span>
             )}
-            <Icon name="down" size={14} color="#616161" />
+            <Icon name="down" size={14} className="c-muted" />
           </summary>
           <div className="menu__list" role="group" aria-label="Collections to lock">
             {collections.length === 0 ? (
