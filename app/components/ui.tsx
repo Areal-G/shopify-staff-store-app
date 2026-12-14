@@ -2,7 +2,7 @@
 // They render plain HTML with the classes in app/styles/app.css, so pages look the same in the demo and
 // inside the Shopify admin.
 
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import { useEffect, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 const ICONS = {
@@ -502,4 +502,27 @@ export function ModeChip({ mode }: { mode: 'BLOCK' | 'WARN' | 'OFF' }) {
   if (mode === 'BLOCK') return <DotChip tone="ok">Checkout rules on</DotChip>;
   if (mode === 'WARN') return <DotChip tone="warn">Warn only</DotChip>;
   return <DotChip tone="off">Checkout rules off</DotChip>;
+}
+
+/** Closes any open <details class="menu"> when the click lands outside it, and on Escape. */
+export function useCloseMenusOnOutsideClick() {
+  useEffect(() => {
+    const close = (keep: EventTarget | null) => {
+      for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.menu[open]')) {
+        if (!(keep instanceof Node) || !menu.contains(keep)) menu.open = false;
+      }
+    };
+    const onClick = (event: MouseEvent) => {
+      close(event.target);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close(null);
+    };
+    document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('click', onClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
 }

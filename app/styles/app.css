@@ -890,6 +890,56 @@ body {
 }
 
 /* ---------- bits used on several pages ---------- */
+/* The rule builder's sentence: blanks are dropdowns with chips in them. */
+.sentence {
+  font-size: 15px;
+  color: var(--ink);
+}
+.picker > summary {
+  list-style: none;
+}
+.picker__box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--faint);
+  background: #fff;
+  cursor: pointer;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.picker__box.ask {
+  border: 2px solid var(--teal);
+}
+.picker__box.has-error {
+  border: 2px solid var(--bad-bar);
+}
+.picker .menu__list {
+  left: 0;
+  right: auto;
+  top: 40px;
+  min-width: 260px;
+}
+.picker__option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.picker__option:hover {
+  background: #f3f3f3;
+}
+.sentence__select {
+  height: 34px;
+  font-size: 13px;
+  width: auto;
+}
 @media (min-width: 1000px) {
   .sticky-side {
     position: sticky;

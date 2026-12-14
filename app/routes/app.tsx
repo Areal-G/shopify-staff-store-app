@@ -6,6 +6,7 @@ import { AppProvider } from '@shopify/shopify-app-react-router/react';
 
 import { DemoShell } from '../components/DemoShell';
 import { NAV_ITEMS } from '../components/nav';
+import { useCloseMenusOnOutsideClick } from '../components/ui';
 import { redirectToastMessage, showToast } from '../lib/toast';
 import { requireAdmin } from '../services/context.server';
 import appStyles from '../styles/app.css?url';
@@ -35,6 +36,7 @@ function useToastFromUrl() {
 export default function App() {
   const { demo, apiKey, shopName } = useLoaderData<typeof loader>();
   useToastFromUrl();
+  useCloseMenusOnOutsideClick();
 
   if (demo) {
     return (
