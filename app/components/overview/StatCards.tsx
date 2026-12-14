@@ -7,6 +7,7 @@ function Stat({
   icon,
   tone,
   label,
+  short,
   value,
   foot,
   bar,
@@ -14,6 +15,8 @@ function Stat({
   icon: IconName;
   tone: TileTone;
   label: string;
+  /** The label on a phone, where the card is half the width. */
+  short: string;
   value: string;
   foot: string;
   bar?: ReactNode;
@@ -22,7 +25,8 @@ function Stat({
     <div className="card pad16 stack g10">
       <div className="inline g8 mut">
         <Tile icon={icon} tone={tone} size={28} />
-        <span className="medium">{label}</span>
+        <span className="medium hide-phone">{label}</span>
+        <span className="medium only-phone">{short}</span>
       </div>
       <div className="figure num">{value}</div>
       {bar ? <div className="stat-bar">{bar}</div> : null}
@@ -55,6 +59,7 @@ export function StatCards({ stats, period, currency }: Pick<OverviewData, 'stats
         icon="people"
         tone="teal"
         label="Active employees"
+        short="Employees"
         value={stats.people.toLocaleString('en-US')}
         foot={`in ${plural(stats.groups, 'group')} · ${stats.withAllowance.toLocaleString('en-US')} with an allowance`}
       />
@@ -62,6 +67,7 @@ export function StatCards({ stats, period, currency }: Pick<OverviewData, 'stats
         icon="wallet"
         tone="indigo"
         label={`Spent ${period.this}`}
+        short="Spent"
         value={moneyShort(stats.spentCents, currency)}
         foot={`of ${moneyShort(stats.totalCents, currency)} in allowances${notCounting(stats.otherPeriodGroups)}`}
         bar={<Bar percent={usedPercent} tone="info" label={`${String(usedPercent)}% of allowances used`} />}
@@ -70,6 +76,7 @@ export function StatCards({ stats, period, currency }: Pick<OverviewData, 'stats
         icon="check"
         tone="ok"
         label="Left to spend"
+        short="Left"
         value={moneyShort(leftCents, currency)}
         foot={
           period.never
@@ -81,6 +88,7 @@ export function StatCards({ stats, period, currency }: Pick<OverviewData, 'stats
         icon="gift"
         tone="credit"
         label="Store credit issued"
+        short="Store credit"
         value={moneyShort(stats.creditCents, currency)}
         foot={creditFoot({ stats, period })}
       />

@@ -16,23 +16,26 @@ function GroupRow({ group, currency }: { group: OverviewData['groups'][number]; 
         <Link to={`/app/groups/${group.id}`} className="ink strong">
           {group.name}
         </Link>
-        <Chip>tag: {group.tag}</Chip>
-        {group.allowanceCents === null ? (
-          <Chip>No cap</Chip>
-        ) : (
-          <Chip tone="teal">
-            {moneyShort(group.allowanceCents, currency)} {PERIOD_WORD[group.periodName]}
-          </Chip>
-        )}
-        {group.storeCredit && group.allowanceCents !== null ? <Chip tone="credit">store credit</Chip> : null}
-        {group.maxOrderValueCents !== null ? (
-          <Chip>Max {moneyShort(group.maxOrderValueCents, currency)} an order</Chip>
-        ) : null}
-        {group.locked.map((title) => (
-          <Chip key={title}>{title} only</Chip>
-        ))}
+        {/* A phone shows only the name, Paused and the bar (board 13). */}
+        <span className="contents hide-phone">
+          <Chip>tag: {group.tag}</Chip>
+          {group.allowanceCents === null ? (
+            <Chip>No cap</Chip>
+          ) : (
+            <Chip tone="teal">
+              {moneyShort(group.allowanceCents, currency)} {PERIOD_WORD[group.periodName]}
+            </Chip>
+          )}
+          {group.storeCredit && group.allowanceCents !== null ? <Chip tone="credit">store credit</Chip> : null}
+          {group.maxOrderValueCents !== null ? (
+            <Chip>Max {moneyShort(group.maxOrderValueCents, currency)} an order</Chip>
+          ) : null}
+          {group.locked.map((title) => (
+            <Chip key={title}>{title} only</Chip>
+          ))}
+        </span>
         {group.enabled ? null : <Chip tone="warn">Paused</Chip>}
-        <span className="sm mut push">{plural(group.people, 'person', 'people')}</span>
+        <span className="sm mut push hide-phone">{plural(group.people, 'person', 'people')}</span>
       </div>
       <div className="inline g12 nowrap-row">
         <div className="grow">

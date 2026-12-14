@@ -576,9 +576,21 @@ export function WithAmounts({ text }: { text: string }) {
 
 /** Checkout's state as a dot chip: rules on (green), Warn only (amber), rules off (grey). */
 export function ModeChip({ mode }: { mode: 'BLOCK' | 'WARN' | 'OFF' }) {
-  if (mode === 'BLOCK') return <DotChip tone="ok">Checkout rules on</DotChip>;
+  if (mode === 'BLOCK') {
+    return (
+      <DotChip tone="ok">
+        <span className="hide-phone">Checkout rules on</span>
+        <span className="only-phone">Rules on</span>
+      </DotChip>
+    );
+  }
   if (mode === 'WARN') return <DotChip tone="warn">Warn only</DotChip>;
-  return <DotChip tone="off">Checkout rules off</DotChip>;
+  return (
+    <DotChip tone="off">
+      <span className="hide-phone">Checkout rules off</span>
+      <span className="only-phone">Rules off</span>
+    </DotChip>
+  );
 }
 
 /**

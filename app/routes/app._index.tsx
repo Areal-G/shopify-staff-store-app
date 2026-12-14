@@ -30,9 +30,19 @@ export default function Overview() {
   if (data.kind === 'guide') return <SetupGuide steps={data.steps} />;
 
   const { period } = data;
-  const subtitle = period.never
-    ? 'Allowances never reset'
-    : `${period.label} · ${period.start} to ${period.end} · allowances reset in ${plural(period.resetsInDays ?? 0, 'day')}`;
+  const resetsIn = plural(period.resetsInDays ?? 0, 'day');
+  const subtitle = period.never ? (
+    'Allowances never reset'
+  ) : (
+    <>
+      <span className="hide-phone">
+        {period.label} · {period.start} to {period.end} · allowances reset in {resetsIn}
+      </span>
+      <span className="only-phone">
+        {period.label} · resets in {resetsIn}
+      </span>
+    </>
+  );
 
   return (
     <div className="page">
@@ -41,7 +51,7 @@ export default function Overview() {
         subtitle={subtitle}
         extra={<ModeChip mode={data.mode} />}
         actions={
-          <>
+          <div className="inline g8 hide-phone">
             <Link className="btn" to="/app/preview">
               <Icon name="eye" size={15} />
               Checkout preview
@@ -50,7 +60,7 @@ export default function Overview() {
               <Icon name="plus" size={15} />
               Add employees
             </Link>
-          </>
+          </div>
         }
       />
       <AttentionCard attention={data.attention} mode={data.mode} />
@@ -66,6 +76,9 @@ export default function Overview() {
         <GroupsCard groups={data.groups} resetGroups={data.resetGroups} period={period} currency={data.currency} />
       </div>
       <RecentActivity recent={data.recent} />
+      <Link className="btn p wide only-phone" to="/app/employees/import">
+        Add employees
+      </Link>
     </div>
   );
 }

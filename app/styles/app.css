@@ -1870,6 +1870,13 @@ body {
   .stats .tile {
     display: none;
   }
+  /* Board 13: the groups come straight after the numbers, before the chart. */
+  .groups-card {
+    order: -1;
+  }
+  .page-head__actions:has(> .hide-phone:only-child) {
+    display: none;
+  }
 }
 .topbar__menu,
 .topbar__app {
@@ -1882,6 +1889,9 @@ body {
 }
 
 /* ---------- layout helpers ---------- */
+.contents {
+  display: contents;
+}
 .medium {
   font-weight: 550;
 }
@@ -1910,6 +1920,16 @@ body {
 }
 .attention-row {
   padding: 10px 16px;
+}
+.ss a.attention-row {
+  color: var(--text);
+  font-weight: 450;
+  text-decoration: none;
+}
+.btn.wide {
+  width: 100%;
+  justify-content: center;
+  min-height: 44px;
 }
 .chart-card {
   flex: 1 1 360px;
