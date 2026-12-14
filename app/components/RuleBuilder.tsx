@@ -100,7 +100,13 @@ export function RuleBuilder({
       <div className="inline g8 sentence">
         <span>{values.anyGroup ? 'Anyone in a' : 'Only'}</span>
         <details className="menu picker">
-          <summary className={errors.allowedTags ? 'picker__box has-error' : 'picker__box'} aria-label="Groups">
+          <summary
+            className={errors.allowedTags ? 'picker__box has-error' : 'picker__box'}
+            aria-invalid={errors.allowedTags ? true : undefined}
+            aria-describedby={errors.allowedTags ? 'rule-error-allowedTags' : undefined}
+          >
+            {/* Named by its visible chips, so a screen reader hears what is picked, not just "Groups". */}
+            <span className="sr-only">Groups: </span>
             {values.anyGroup ? (
               <Chip tone="teal">group</Chip>
             ) : pickedGroups.length ? (
@@ -181,8 +187,10 @@ export function RuleBuilder({
                   ? 'picker__box'
                   : 'picker__box ask'
             }
-            aria-label="Collections"
+            aria-invalid={errors.collectionIds ? true : undefined}
+            aria-describedby={errors.collectionIds ? 'rule-error-collectionIds' : undefined}
           >
+            <span className="sr-only">Collections: </span>
             {pickedCollections.length ? (
               pickedCollections.map((collection) => (
                 <Chip key={collection.id} tone="info">
@@ -215,11 +223,13 @@ export function RuleBuilder({
           </div>
         </details>
       </div>
-      {[errors.allowedTags, errors.collectionIds, errors.maxPerOrder].filter(Boolean).map((error) => (
-        <p key={error} className="field-error">
-          {error}
-        </p>
-      ))}
+      {(['allowedTags', 'collectionIds', 'maxPerOrder'] as const).map((field) =>
+        errors[field] ? (
+          <p key={field} id={`rule-error-${field}`} className="field-error">
+            {errors[field]}
+          </p>
+        ) : null,
+      )}
 
       <div className="radio-cards">
         <RadioCard

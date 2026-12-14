@@ -268,6 +268,15 @@ export default function ImportEmployees() {
   }, [result]);
 
   const step = result?.step === 'check' ? 2 : result?.step === 'done' ? 3 : 1;
+  // The page changes step from the action's answer; this says what happened for screen readers.
+  const announcement =
+    result?.step === 'check'
+      ? `Check: ${String(result.counts.new)} new, ${plural(result.counts.update, 'update')}, ${String(result.counts.fix)} to fix`
+      : result?.step === 'done'
+        ? `Imported ${result.fileName}: ${String(result.outcome.created)} new, ${plural(result.outcome.updated, 'update')}`
+        : result?.step === 'error'
+          ? result.message
+          : '';
   const undoBanner =
     recent && step !== 2 ? (
       <section className="card pad note-info inline g12" style={{ flexWrap: 'wrap' }}>
@@ -293,6 +302,9 @@ export default function ImportEmployees() {
 
   return (
     <div className="page">
+      <p className="sr-only" role="status">
+        {announcement}
+      </p>
       <PageHeader
         back={{ to: '/app/employees', label: 'Employees' }}
         title={mode === 'one' && step === 1 ? 'Add employee' : 'Import employees'}

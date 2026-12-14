@@ -22,9 +22,9 @@ test.describe('setting up a staff store from an empty shop', () => {
 
     // 2. An access rule that keeps a collection for that group.
     await open(page, '/app/rules/new');
-    await page.getByLabel('Groups', { exact: true }).click();
+    await page.locator('summary', { hasText: 'Groups:' }).click();
     await page.getByRole('checkbox', { name: /Warehouse team/ }).check();
-    await page.getByLabel('Collections', { exact: true }).click();
+    await page.locator('summary', { hasText: 'Collections:' }).click();
     await page.getByRole('checkbox', { name: /Staff Uniforms/ }).check();
     await page.getByRole('button', { name: 'Save rule' }).click();
     await expect(page).toHaveURL(/\/app\/rules$/);

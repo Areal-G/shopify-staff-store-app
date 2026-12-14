@@ -39,9 +39,12 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
       const { message, isError } = (event as CustomEvent<{ message: string; isError: boolean }>).detail;
       const id = ++next;
       setToasts((current) => [...current, { id, message, isError }]);
-      window.setTimeout(() => {
-        setToasts((current) => current.filter((toast) => toast.id !== id));
-      }, 4000);
+      // Errors stay until dismissed, so a slow reader or a magnifier user can still find them.
+      if (!isError) {
+        window.setTimeout(() => {
+          setToasts((current) => current.filter((toast) => toast.id !== id));
+        }, 4000);
+      }
     };
     window.addEventListener(DEMO_TOAST_EVENT, onToast);
     return () => {
@@ -132,12 +135,35 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
         </nav>
         <main className="shell__main">{children}</main>
       </div>
-      <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((toast) => (
-          <div key={toast.id} className={toast.isError ? 'toast error' : 'toast'}>
-            {toast.message}
-          </div>
-        ))}
+      <div className="toasts">
+        <div role="alert">
+          {toasts
+            .filter((toast) => toast.isError)
+            .map((toast) => (
+              <div key={toast.id} className="toast error">
+                {toast.message}
+                <button
+                  type="button"
+                  className="toast__close"
+                  aria-label="Dismiss"
+                  onClick={() => {
+                    setToasts((current) => current.filter((item) => item.id !== toast.id));
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+        </div>
+        <div role="status" aria-live="polite">
+          {toasts
+            .filter((toast) => !toast.isError)
+            .map((toast) => (
+              <div key={toast.id} className="toast">
+                {toast.message}
+              </div>
+            ))}
+        </div>
       </div>
     </div>
   );

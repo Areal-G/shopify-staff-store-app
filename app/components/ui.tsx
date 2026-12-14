@@ -2,7 +2,7 @@
 // They render plain HTML with the classes in app/styles/app.css, so pages look the same in the demo and
 // inside the Shopify admin.
 
-import { useEffect, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { balanceTone, type BalanceTone } from '../lib/allowance';
 
@@ -364,12 +364,19 @@ export function Field({
   prefix?: string;
   suffix?: string;
 } & InputHTMLAttributes<HTMLInputElement>) {
+  const ids = useFieldIds(hint, error);
   const control = (
-    <input {...input} className={error ? 'input has-error' : 'input'} aria-invalid={error ? true : undefined} />
+    <input
+      {...input}
+      className={error ? 'input has-error' : 'input'}
+      aria-invalid={error ? true : undefined}
+      aria-labelledby={ids.label}
+      aria-describedby={ids.described}
+    />
   );
   return (
     <label className={['field', className ?? ''].join(' ').trim()}>
-      <span>{label}</span>
+      <span id={ids.label}>{label}</span>
       {prefix || suffix ? (
         <span className="affix">
           {prefix ? <span className="affix__part">{prefix}</span> : null}
@@ -379,9 +386,41 @@ export function Field({
       ) : (
         control
       )}
-      {error ? <span className="field-error">{error}</span> : hint ? <span className="hint">{hint}</span> : null}
+      <FieldNote ids={ids} hint={hint} error={error} />
     </label>
   );
+}
+
+/**
+ * The hint or error sits inside the <label> for layout, so the control is named by the label text alone
+ * (aria-labelledby) and described by the note (aria-describedby); otherwise the note joins its name.
+ */
+function useFieldIds(hint: ReactNode, error: string | undefined) {
+  const id = useId();
+  return { label: `${id}-label`, note: `${id}-note`, described: error || hint ? `${id}-note` : undefined };
+}
+
+function FieldNote({
+  ids,
+  hint,
+  error,
+}: {
+  ids: ReturnType<typeof useFieldIds>;
+  hint: ReactNode;
+  error: string | undefined;
+}) {
+  if (error) {
+    return (
+      <span id={ids.note} className="field-error">
+        {error}
+      </span>
+    );
+  }
+  return hint ? (
+    <span id={ids.note} className="hint">
+      {hint}
+    </span>
+  ) : null;
 }
 
 export function SelectField({
@@ -403,11 +442,15 @@ export function SelectField({
   onChange?: (value: string) => void;
   children: ReactNode;
 }) {
+  const ids = useFieldIds(hint, error);
   return (
     <label className="field">
-      <span>{label}</span>
+      <span id={ids.label}>{label}</span>
       <select
         className={error ? 'input has-error' : 'input'}
+        aria-invalid={error ? true : undefined}
+        aria-labelledby={ids.label}
+        aria-describedby={ids.described}
         name={name}
         defaultValue={defaultValue}
         value={value}
@@ -421,7 +464,7 @@ export function SelectField({
       >
         {children}
       </select>
-      {error ? <span className="field-error">{error}</span> : hint ? <span className="hint">{hint}</span> : null}
+      <FieldNote ids={ids} hint={hint} error={error} />
     </label>
   );
 }
@@ -538,11 +581,16 @@ export function ModeChip({ mode }: { mode: 'BLOCK' | 'WARN' | 'OFF' }) {
   return <DotChip tone="off">Checkout rules off</DotChip>;
 }
 
-/** Closes any open <details class="menu"> when the click lands outside it, and on Escape. */
-/** Closes every open menu except the one holding `keep` (all of them when it is null). */
+/**
+ * Closes every open menu except the one holding `keep` (all of them when it is null). Focus inside a menu
+ * that closes goes back to its button, so a keyboard user is not dropped at the top of the page.
+ */
 export function closeMenus(keep: EventTarget | null = null) {
   for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.menu[open]')) {
-    if (!(keep instanceof Node) || !menu.contains(keep)) menu.open = false;
+    if (keep instanceof Node && menu.contains(keep)) continue;
+    const hadFocus = menu.contains(document.activeElement);
+    menu.open = false;
+    if (hadFocus) menu.querySelector('summary')?.focus();
   }
 }
 
@@ -554,11 +602,17 @@ export function useCloseMenusOnOutsideClick() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') closeMenus();
     };
+    // Tabbing out of an open menu closes it, rather than leaving it open over the page.
+    const onFocus = (event: FocusEvent) => {
+      closeMenus(event.target);
+    };
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocus);
     return () => {
       document.removeEventListener('click', onClick);
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onFocus);
     };
   }, []);
 }

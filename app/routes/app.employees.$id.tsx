@@ -521,7 +521,7 @@ export default function EmployeePage() {
                 hint={`Saved in the audit log. ${employee.firstName} doesn't see it.`}
               />
               {cents ? (
-                <div className="box sm">
+                <div className="box sm" aria-live="polite">
                   New balance: <strong className="num">{money(balance.leftCents + signed, currency)}</strong> left of{' '}
                   {money(balance.totalCents + signed, currency)}
                 </div>
