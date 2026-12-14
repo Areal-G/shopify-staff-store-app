@@ -12,7 +12,7 @@ import {
 import { importEmployees, removeAccess } from '../../app/services/employees.server';
 import type { FakeAdminApi } from '../../app/services/fake-admin';
 import { deleteGroup, saveGroup, saveRule } from '../../app/services/groups.server';
-import { disableCheckoutRules, enableCheckoutRules } from '../../app/services/sync.server';
+import { disableCheckoutRules, enableCheckoutRules, pushFunctionConfig } from '../../app/services/sync.server';
 import { ACTOR, freshShop, prisma } from '../support/db';
 
 const ANA = 'gid://shopify/Customer/7001';
@@ -157,6 +157,44 @@ describe('checkout rules', () => {
     expect(shop.validationId).toBe(id);
     expect(fake.state.validations.size).toBe(1);
     expect(fake.state.calls.filter((call) => call === 'ValidationCreate')).toHaveLength(1);
+  });
+
+  it('creates the validation switched off and keeps its id when writing the rules fails', async () => {
+    // ValidationCreate goes through; every attempt at MetafieldsSet then fails.
+    fake.failNext('pass', 'http-500', 'http-500', 'http-500', 'http-500', 'http-500');
+    await expect(enableCheckoutRules(shop, admin, ACTOR)).rejects.toThrow('Shopify answered 500');
+    const [validation] = [...fake.state.validations.values()];
+    expect(validation?.enabled).toBe(false);
+    const stored = await prisma.shop.findUniqueOrThrow({ where: { domain: shop.domain } });
+    expect(stored).toMatchObject({ validationId: validation?.id, validationEnabled: false });
+
+    shop = await enableCheckoutRules(stored, admin, ACTOR);
+    expect(fake.state.validations.size).toBe(1);
+    expect(fake.state.validations.get(shop.validationId ?? '')?.enabled).toBe(true);
+    expect(fake.metafield(shop.validationId ?? '', 'config')).toMatchObject({ v: 1, groups: [] });
+  });
+
+  it('sends the rules again when they changed while being sent', async () => {
+    shop = await enableCheckoutRules(shop, admin, ACTOR);
+    await createGroup();
+    // Another save bumps the version between this push's read and its write.
+    let bumped = false;
+    const racing: AdminClient = {
+      request: async (query, variables, options) => {
+        const data = await admin.request(query, variables, options);
+        if (!bumped && query.includes('metafieldsSet')) {
+          bumped = true;
+          await prisma.group.updateMany({ data: { maxOrderValueCents: 12300 } });
+          await prisma.shop.update({ where: { domain: shop.domain }, data: { configVersion: { increment: 1 } } });
+        }
+        return data as never;
+      },
+    };
+    expect(await pushFunctionConfig(shop, racing)).toBe(true);
+    expect(fake.metafield(shop.validationId ?? '', 'config')).toMatchObject({
+      groups: [{ tag: 'staff', maxOrderValueCents: 12300 }],
+    });
+    expect(fake.state.calls.filter((call) => call === 'MetafieldsSet').length).toBeGreaterThanOrEqual(3);
   });
 });
 

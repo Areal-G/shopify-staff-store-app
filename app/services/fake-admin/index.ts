@@ -252,7 +252,8 @@ const HANDLERS: Record<string, Handler> = {
   StoreCreditDebit: (state, variables) => ({ storeCreditAccountDebit: storeCreditMutation(state, variables, -1) }),
 };
 
-export type Fault = 'http-429' | 'http-500' | 'network' | 'throttled';
+/** 'pass' lets one call through, to aim the faults after it at a later call. */
+export type Fault = 'http-429' | 'http-500' | 'network' | 'throttled' | 'pass';
 
 export interface FakeAdminOptions {
   /** Cost bucket. Shopify's standard plans: 2000 points, refilled at 100 per second. */

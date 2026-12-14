@@ -237,7 +237,7 @@ export function shopifyTransport(
 async function readGraphqlBody(response: Response): Promise<GraphqlBody | undefined> {
   try {
     const body: unknown = await response.json();
-    return body && typeof body === 'object' ? (body) : undefined;
+    return body && typeof body === 'object' ? body : undefined;
   } catch {
     return undefined;
   }

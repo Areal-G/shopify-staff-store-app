@@ -321,8 +321,9 @@ export async function setJsonMetafields(admin: AdminClient, metafields: readonly
 export async function createValidation(admin: AdminClient, functionHandle: string, title: string) {
   const data = await admin.request<ValidationCreateMutation>(
     VALIDATION_CREATE,
+    // Created switched off: it goes live only after its rules are written (enableCheckoutRules).
     // blockOnFailure: if the Function itself fails (a timeout), block rather than let a restricted cart through.
-    { validation: { functionHandle, title, enable: true, blockOnFailure: true } },
+    { validation: { functionHandle, title, enable: false, blockOnFailure: true } },
     { retry: 'throttle-only' },
   );
   assertNoUserErrors('validationCreate', data.validationCreate?.userErrors);
