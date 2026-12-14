@@ -96,7 +96,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const groupId = form.get('groupId');
     if (typeof groupId !== 'string' || !groupId) return data({ toast: 'Pick a group', isError: true });
     const result = await moveToGroup(shop, admin, actor, ids, groupId);
-    return data({ toast: bulkMessage('Moved', result), isError: false });
+    return data({ toast: bulkMessage('Moved', result), isError: result.failed.length > 0 });
   }
   if (intent === 'remove') {
     const result = await bulkRemoveAccess(shop, admin, actor, ids);

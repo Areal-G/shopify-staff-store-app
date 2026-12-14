@@ -23,6 +23,23 @@ export function groupForTags<G extends Pick<Group, 'customerTag'>>(
 }
 
 /**
+ * The tag changes that put a customer in `target`: its tag on, and every other group's tag off. Tags that
+ * are not group tags are left alone. Other group tags must come off, or a group with a lower priority
+ * number would keep the person and checkout would apply it instead.
+ */
+export function tagsForGroup<G extends Pick<Group, 'id' | 'customerTag'>>(
+  customerTags: readonly string[],
+  target: G,
+  groups: readonly G[],
+): { add: string[]; remove: string[]; tags: string[] } {
+  const others = new Set(groups.filter((group) => group.id !== target.id).map((group) => group.customerTag));
+  const remove = customerTags.filter((tag) => others.has(tag.toLowerCase()));
+  const add = customerTags.some((tag) => tag.toLowerCase() === target.customerTag) ? [] : [target.customerTag];
+  const tags = [...new Set([...customerTags.filter((tag) => !remove.includes(tag)), target.customerTag])];
+  return { add, remove, tags };
+}
+
+/**
  * After customers/redact the employee row keeps only a one-way hash of the customer id, so a later webhook
  * for the same customer is recognised and ignored instead of bringing their details back.
  */

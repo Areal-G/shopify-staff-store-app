@@ -12,6 +12,7 @@ import { formatMinorPlain } from '../../shared/money';
 import { PERIOD_UNIT } from '../../shared/periods';
 import { netSpent } from '../lib/allowance';
 import { audit } from './audit.server';
+import { tagsForGroup } from './membership.server';
 import { personName, plural } from '../lib/format';
 
 export const EMPLOYEE_PAGE_SIZE = 25;
@@ -284,14 +285,11 @@ export async function importEmployees(
           await addTags(admin, customerId, [group.customerTag]);
           tagsAdded = [group.customerTag];
         }
-        // The file says which group the person is in: other groups' tags come off, or a group with a lower
-        // priority number would keep them. Tags that are not group tags are left alone.
-        const otherGroupTags = new Set(
-          [...groups.values()].filter((other) => other.id !== group.id).map((other) => other.customerTag),
-        );
-        stale = customerTags.filter((tag) => otherGroupTags.has(tag.toLowerCase()));
+        // The file says which group the person is in, so other groups' tags come off.
+        const placed = tagsForGroup(customerTags, group, [...groups.values()]);
+        stale = placed.remove;
         if (stale.length) await removeTags(admin, customerId, stale);
-        customerTags = [...new Set([...customerTags.filter((tag) => !stale.includes(tag)), group.customerTag])];
+        customerTags = placed.tags;
       } else {
         outcome.withoutCustomer++;
       }

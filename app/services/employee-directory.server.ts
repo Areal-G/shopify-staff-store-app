@@ -1,15 +1,17 @@
 // The Employees page: who is in which tab (low balance, no store account, removed), sorting by what is left,
 // eight to a page, and the bulk actions (top up, move to another group, remove access).
 
-import type { Group, Shop } from '@prisma/client';
+import type { Shop } from '@prisma/client';
 import prisma from '../db.server';
 import { balanceTotal, isLowBalance } from '../lib/allowance';
 import { personName, plural } from '../lib/format';
 import type { AdminClient } from './admin-client.server';
+import { AdminApiError } from './admin-client.server';
 import { addTags, removeTags } from './admin-operations.server';
 import { addManualEntry, balancesFor, pushSnapshotsQuietly } from './allowances.server';
 import { audit } from './audit.server';
 import { removeAccess } from './employees.server';
+import { reassignEmployees, tagsForGroup } from './membership.server';
 
 import { DIRECTORY_PAGE_SIZE, type DirectorySort, type DirectoryTab } from '../lib/directory';
 
@@ -129,6 +131,8 @@ export async function employeeDirectory(
 export interface BulkResult {
   done: number;
   skipped: number;
+  /** People Shopify refused to change; everyone else was still done. */
+  failed: string[];
 }
 
 /** Tops up everyone picked who has an allowance; the others are skipped. */
@@ -152,12 +156,13 @@ export async function bulkTopUp(
     });
     if (result.ok) done++;
   }
-  return { done, skipped: ids.length - done };
+  return { done, skipped: ids.length - done, failed: [] };
 }
 
 /**
- * Moves people to another group: their customer gets the new group's tag and loses the old one, so checkout
- * agrees. People without a store account move here and get the tag when their account is linked.
+ * Moves people to another group: their customer gets the new group's tag and loses every other group's tag,
+ * so checkout applies the same group (see membership.server). People without a store account move here and
+ * get the tag when their account is linked. One person Shopify refuses does not stop the others.
  */
 export async function moveToGroup(
   shop: Shop,
@@ -166,31 +171,32 @@ export async function moveToGroup(
   ids: readonly string[],
   groupId: string,
 ): Promise<BulkResult> {
-  const target: Group | null = await prisma.group.findFirst({ where: { id: groupId, shopDomain: shop.domain } });
-  if (!target) return { done: 0, skipped: ids.length };
+  const groups = await prisma.group.findMany({ where: { shopDomain: shop.domain } });
+  const target = groups.find((group) => group.id === groupId);
+  if (!target) return { done: 0, skipped: ids.length, failed: [] };
   const employees = await prisma.employee.findMany({
     where: { id: { in: [...ids] }, shopDomain: shop.domain, status: 'ACTIVE' },
     include: { group: true },
   });
-  let done = 0;
   const moved: string[] = [];
+  const failed: string[] = [];
   for (const employee of employees) {
     if (employee.groupId === target.id) continue;
-    const oldTag = employee.group?.customerTag;
-    if (employee.customerId) {
-      await addTags(admin, employee.customerId, [target.customerTag]);
-      if (oldTag) await removeTags(admin, employee.customerId, [oldTag]);
+    const placed = tagsForGroup(employee.tags, target, groups);
+    try {
+      if (employee.customerId) {
+        if (placed.add.length) await addTags(admin, employee.customerId, placed.add);
+        if (placed.remove.length) await removeTags(admin, employee.customerId, placed.remove);
+      }
+    } catch (error) {
+      if (!(error instanceof AdminApiError)) throw error;
+      failed.push(personName(employee));
+      continue;
     }
     await prisma.$transaction(async (tx) => {
       await tx.employee.update({
         where: { id: employee.id },
-        data: {
-          groupId: target.id,
-          joinedGroupAt: new Date(),
-          tags: [...employee.tags.filter((tag) => tag !== oldTag), target.customerTag].filter(
-            (tag, index, all) => all.indexOf(tag) === index,
-          ),
-        },
+        data: { groupId: target.id, joinedGroupAt: new Date(), tags: placed.tags },
       });
       await audit(tx, shop.domain, {
         actor,
@@ -200,12 +206,13 @@ export async function moveToGroup(
         summary: `Moved ${personName(employee)} from ${employee.group?.name ?? 'no group'} to ${target.name}`,
         detail: { from: employee.groupId, to: target.id },
       });
+      // The tags decide the group at checkout; this keeps the app's record on the same rule.
+      await reassignEmployees(tx, shop.domain, actor, [employee.id]);
     });
     moved.push(employee.id);
-    done++;
   }
   if (moved.length) await pushSnapshotsQuietly(shop, admin, { id: { in: moved } });
-  return { done, skipped: ids.length - done };
+  return { done: moved.length, skipped: ids.length - moved.length - failed.length, failed };
 }
 
 export async function bulkRemoveAccess(
@@ -216,12 +223,13 @@ export async function bulkRemoveAccess(
 ): Promise<BulkResult> {
   let done = 0;
   for (const id of ids) if (await removeAccess(shop, admin, actor, id)) done++;
-  return { done, skipped: ids.length - done };
+  return { done, skipped: ids.length - done, failed: [] };
 }
 
 export function bulkMessage(verb: string, result: BulkResult): string {
   return (
     `${verb} ${plural(result.done, 'person', 'people')}` +
-    (result.skipped ? `; skipped ${String(result.skipped)} (no allowance or no access)` : '')
+    (result.skipped ? `; skipped ${String(result.skipped)} (no allowance or no access)` : '') +
+    (result.failed.length ? `; Shopify refused ${result.failed.join(', ')}, so they stay where they were` : '')
   );
 }

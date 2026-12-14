@@ -7,7 +7,7 @@ import { resetDatabase, prisma } from '../support/db';
 import { createAdminClient } from '../../app/services/admin-client.server';
 import { balanceFor, undoManualEntry } from '../../app/services/allowances.server';
 import { auditLogView } from '../../app/services/audit-log.server';
-import { employeeDirectory, moveToGroup } from '../../app/services/employee-directory.server';
+import { bulkMessage, employeeDirectory, moveToGroup } from '../../app/services/employee-directory.server';
 import { exportAllData } from '../../app/services/data-export.server';
 import { buildPreview } from '../../app/services/preview.server';
 import { attentionItems, groupUsage, periodInfo, spendingByMonth } from '../../app/services/overview.server';
@@ -102,7 +102,11 @@ describe('demo data', () => {
     const admin = createAdminClient(fake.transport);
     const ana = await prisma.employee.findFirstOrThrow({ where: { email: 'ana.silva@fernhill.example' } });
     const managers = await prisma.group.findFirstOrThrow({ where: { customerTag: 'managers' } });
-    expect(await moveToGroup(shop, admin, 'Mia Ortiz', [ana.id], managers.id)).toEqual({ done: 1, skipped: 0 });
+    expect(await moveToGroup(shop, admin, 'Mia Ortiz', [ana.id], managers.id)).toEqual({
+      done: 1,
+      skipped: 0,
+      failed: [],
+    });
     expect(fake.customer(ana.customerId ?? '')?.tags).toEqual(['managers']);
     expect(await prisma.employee.findUniqueOrThrow({ where: { id: ana.id } })).toMatchObject({
       groupId: managers.id,
@@ -110,6 +114,39 @@ describe('demo data', () => {
     });
     const moved = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'employee.moved' } });
     expect(moved.summary).toBe('Moved Ana Silva from Staff to Managers');
+  });
+
+  it('takes every other group tag off when moving someone, so checkout applies the group they moved to', async () => {
+    const now = new Date('2026-12-14T17:00:00Z');
+    vi.setSystemTime(now);
+    await resetDatabase();
+    await seedDemoData('seeded', now);
+    const shop = await prisma.shop.findUniqueOrThrow({ where: { domain: DEMO_SHOP_DOMAIN } });
+    const fake = demoAdminApi();
+    const admin = createAdminClient(fake.transport);
+    // Ben carries managers and staff; Managers wins on priority. Moving him to Trade gold must drop both.
+    const ben = await prisma.employee.findFirstOrThrow({ where: { email: 'ben.okafor@fernhill.example' } });
+    const trade = await prisma.group.findFirstOrThrow({ where: { customerTag: 'b2b-gold' } });
+    const ana = await prisma.employee.findFirstOrThrow({ where: { email: 'ana.silva@fernhill.example' } });
+    fake.failNext('http-500');
+    const once = createAdminClient(fake.transport, { maxAttempts: 1 });
+    const result = await moveToGroup(shop, once, 'Mia Ortiz', [ana.id], trade.id);
+    expect(result).toEqual({ done: 0, skipped: 0, failed: ['Ana Silva'] });
+    expect(bulkMessage('Moved', result)).toBe(
+      'Moved 0 people; Shopify refused Ana Silva, so they stay where they were',
+    );
+
+    expect(await moveToGroup(shop, admin, 'Mia Ortiz', [ben.id], trade.id)).toEqual({
+      done: 1,
+      skipped: 0,
+      failed: [],
+    });
+    expect(fake.customer(ben.customerId ?? '')?.tags).toEqual(['b2b-gold']);
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ben.id } })).toMatchObject({
+      groupId: trade.id,
+      tags: ['b2b-gold'],
+      status: 'ACTIVE',
+    });
   });
 
   it('previews a cart as checkout would see it, from the address', async () => {
