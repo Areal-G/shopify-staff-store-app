@@ -65,13 +65,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
-function Stat({ label, value, href }: { label: string; value: string; href: string }) {
+function Stat({ label, value, href, link }: { label: string; value: string; href: string; link: string }) {
   return (
     <s-box padding="base" background="base" borderRadius="base" border="base">
       <s-stack gap="small-200">
         <s-text color="subdued">{label}</s-text>
         <s-heading>{value}</s-heading>
-        <s-link href={href}>View {label.toLowerCase()}</s-link>
+        <s-link href={href}>{link}</s-link>
       </s-stack>
     </s-box>
   );
@@ -142,9 +142,10 @@ export default function Overview() {
               label="Active employees"
               value={data.counts.employees.toLocaleString('en-US')}
               href="/app/employees"
+              link="See employees"
             />
-            <Stat label="Groups" value={String(data.counts.groups)} href="/app/groups" />
-            <Stat label="Access rules on" value={String(data.counts.rules)} href="/app/rules" />
+            <Stat label="Groups" value={String(data.counts.groups)} href="/app/groups" link="See groups" />
+            <Stat label="Access rules on" value={String(data.counts.rules)} href="/app/rules" link="See access rules" />
           </s-grid>
 
           <s-section heading="This period">
