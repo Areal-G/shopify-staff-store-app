@@ -1,5 +1,8 @@
 import { useEffect } from 'react';
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router';
+import { publicDemoMiddleware } from './services/public-demo.server';
+
+export const middleware = [publicDemoMiddleware];
 
 export default function App() {
   // Marks the page as interactive once React has taken over the server HTML (the browser tests wait for it).
