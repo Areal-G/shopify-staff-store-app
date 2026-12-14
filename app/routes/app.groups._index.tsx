@@ -4,6 +4,7 @@ import prisma from '../db.server';
 import { Bar, Chip, DotChip, Icon, Menu, PageHeader, TabLinks, Tile } from '../components/ui';
 import { moneyShort, personName } from '../lib/format';
 import { GROUP_TEMPLATES } from '../lib/group-templates';
+import { oneOf } from '../lib/params';
 import { requireAdmin } from '../services/context.server';
 import { groupUsage, mainPeriod, PERIOD_THIS } from '../services/overview.server';
 
@@ -15,9 +16,7 @@ type Tab = (typeof TABS)[number];
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop } = await requireAdmin(request);
   const url = new URL(request.url);
-  const tab: Tab = (TABS as readonly string[]).includes(url.searchParams.get('tab') ?? '')
-    ? (url.searchParams.get('tab') as Tab)
-    : 'all';
+  const tab: Tab = oneOf(url.searchParams.get('tab'), TABS) ?? 'all';
   const query = (url.searchParams.get('q') ?? '').trim().toLowerCase();
 
   const groups = await groupUsage(shop);

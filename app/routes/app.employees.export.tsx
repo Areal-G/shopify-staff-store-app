@@ -1,9 +1,10 @@
 import type { LoaderFunctionArgs } from 'react-router';
 import { minorToDecimal } from '../../shared/money';
-import { toCsv } from '../lib/export';
+import { csvDownload, toCsv } from '../lib/export';
 import { requireAdmin } from '../services/context.server';
 import { employeeDirectory } from '../services/employee-directory.server';
-import { DIRECTORY_SORTS, DIRECTORY_TABS, type DirectorySort, type DirectoryTab } from '../lib/directory';
+import { DIRECTORY_SORTS, DIRECTORY_TABS } from '../lib/directory';
+import { oneOf } from '../lib/params';
 
 const STATUS = { low: 'Low', new: 'New', noaccount: 'No store account', removed: 'Removed', ok: 'Has access' } as const;
 
@@ -11,11 +12,9 @@ const STATUS = { low: 'Low', new: 'New', noaccount: 'No store account', removed:
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop } = await requireAdmin(request);
   const url = new URL(request.url);
-  const tab = url.searchParams.get('tab');
-  const sort = url.searchParams.get('sort');
   const directory = await employeeDirectory(shop, {
-    tab: (DIRECTORY_TABS as readonly string[]).includes(tab ?? '') ? (tab as DirectoryTab) : 'all',
-    sort: (DIRECTORY_SORTS as readonly string[]).includes(sort ?? '') ? (sort as DirectorySort) : 'least',
+    tab: oneOf(url.searchParams.get('tab'), DIRECTORY_TABS) ?? 'all',
+    sort: oneOf(url.searchParams.get('sort'), DIRECTORY_SORTS) ?? 'least',
     groupId: url.searchParams.get('group') || null,
     search: url.searchParams.get('q'),
     all: true,
@@ -33,10 +32,5 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       STATUS[row.flag],
     ]),
   );
-  return new Response(body, {
-    headers: {
-      'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="employees.csv"',
-    },
-  });
+  return csvDownload(body, 'employees.csv');
 };
