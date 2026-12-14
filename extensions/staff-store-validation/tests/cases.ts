@@ -117,6 +117,28 @@ const snapshot = (remainingCents: number | null, periodKey = '2026-Q4', groupTag
   ...(orders === undefined ? {} : { orders }),
 });
 
+/** A snapshot for a group on another period, or with quarters that start in another month. */
+const periodSnapshot = (period: string, periodKey: string, remainingCents: number) => ({
+  v: 1,
+  groupTag: 'staff',
+  period,
+  periodKey,
+  remainingCents,
+  currency: 'USD',
+});
+
+/** The Staff group on another period. */
+const staffOn = (period: string, extra: Record<string, unknown> = {}) => ({
+  ...CONFIG,
+  ...extra,
+  groups: [CONFIG.groups[0], { ...CONFIG.groups[1], period }],
+});
+
+const ORDERS_LIMIT = (limit: number) => ({
+  ...CONFIG,
+  groups: [CONFIG.groups[0], { ...CONFIG.groups[1], maxOrdersPerPeriod: limit }],
+});
+
 /** The Staff group paid by store credit: no balance checked at checkout, staff pay the rest by card. */
 const STORE_CREDIT_STAFF = { ...CONFIG.groups[1], allowanceCents: null };
 
@@ -439,6 +461,264 @@ export const CASES: Case[] = [
       config: { ...CONFIG, groups: [CONFIG.groups[0], { ...CONFIG.groups[1], paused: true }] },
     }),
     errors: [],
+  },
+  {
+    name: 'order-cap-exactly',
+    description: 'An order of exactly the per-order maximum goes through',
+    input: input({
+      subtotal: '300.00',
+      customer: { tags: ['staff'], allowance: snapshot(50000) },
+      lines: [{ product: MUG, quantity: 1 }],
+    }),
+    errors: [],
+  },
+  {
+    name: 'order-cap-one-cent-over',
+    description: 'One cent over the per-order maximum is stopped',
+    input: input({
+      subtotal: '300.01',
+      customer: { tags: ['staff'], allowance: snapshot(50000) },
+      lines: [{ product: MUG, quantity: 1 }],
+    }),
+    errors: ['Staff orders can be up to $300.00. This one is $300.01.'],
+  },
+  {
+    name: 'allowance-one-cent-over',
+    description: 'One cent more than what is left is stopped',
+    input: input({
+      subtotal: '120.01',
+      customer: { tags: ['staff'], allowance: snapshot(12000) },
+      lines: [{ product: MUG, quantity: 1 }],
+    }),
+    errors: ['This order is $120.01. You have $120.00 left of your Staff allowance.'],
+  },
+  {
+    name: 'allowance-overspent',
+    description: 'An allowance taken below zero (an order placed before a limit was lowered) counts as used up',
+    input: input({
+      subtotal: '10.00',
+      customer: { tags: ['staff'], allowance: snapshot(-500) },
+      lines: [{ product: MUG, quantity: 1 }],
+    }),
+    errors: ['You have used your Staff allowance. It starts again at the next reset.'],
+  },
+  {
+    name: 'topped-up-above-allowance',
+    description: 'A top-up is spendable at checkout, above the group allowance',
+    input: input({
+      subtotal: '550.00',
+      customer: { tags: ['staff'], allowance: snapshot(65000) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: { ...CONFIG, groups: [CONFIG.groups[0], { ...CONFIG.groups[1], maxOrderValueCents: null }] },
+    }),
+    errors: [],
+  },
+  {
+    name: 'quantity-exactly-the-limit',
+    description: 'Exactly the per-product maximum goes through',
+    input: input({
+      subtotal: '90.00',
+      customer: { tags: ['staff'], allowance: snapshot(50000) },
+      lines: [{ product: FLEECE, quantity: 3 }],
+    }),
+    errors: [],
+  },
+  {
+    name: 'collection-limit-exactly',
+    description: 'Exactly the per-order maximum of a collection goes through',
+    input: input({
+      subtotal: '30.00',
+      customer: { tags: ['staff'], allowance: snapshot(50000) },
+      lines: [{ product: COFFEE, quantity: 2 }],
+      config: { ...CONFIG, rules: [{ ...CONFIG.rules[1], message: null, maxPerOrder: 2 }] },
+    }),
+    errors: [],
+  },
+  {
+    name: 'collection-limit-across-products',
+    description: 'The per-order maximum of a collection adds up every product in it',
+    input: input({
+      subtotal: '45.00',
+      customer: { tags: ['staff'], allowance: snapshot(50000) },
+      lines: [
+        { product: COFFEE, quantity: 1 },
+        { product: { ...COFFEE, id: 'gid://shopify/Product/4', title: 'Tea Tins' }, quantity: 2 },
+      ],
+      config: { ...CONFIG, rules: [{ ...CONFIG.rules[1], message: null, maxPerOrder: 2 }] },
+    }),
+    errors: ['Wholesale packs: you can buy up to 2 per order.'],
+  },
+  {
+    name: 'zero-total-cart-with-nothing-left',
+    description: 'A free cart goes through even with nothing left',
+    input: input({
+      subtotal: '0.00',
+      customer: { tags: ['staff'], allowance: snapshot(0) },
+      lines: [{ product: MUG, quantity: 1 }],
+    }),
+    errors: [],
+  },
+  {
+    name: 'quarter-starting-in-february-same-quarter',
+    description: 'With quarters starting in February, December is in the quarter that began in November',
+    input: input({
+      subtotal: '10.00',
+      customer: { tags: ['staff'], allowance: periodSnapshot('QUARTER', '2026-11-Q', 0) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: { ...CONFIG, quarterStartMonth: 2 },
+    }),
+    errors: ['You have used your Staff allowance. It starts again at the next reset.'],
+  },
+  {
+    name: 'quarter-starting-in-february-next-quarter',
+    description: 'With quarters starting in February, the new quarter starts on February 1',
+    input: input({
+      date: '2027-02-01',
+      subtotal: '10.00',
+      customer: { tags: ['staff'], allowance: periodSnapshot('QUARTER', '2026-11-Q', 0) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: { ...CONFIG, quarterStartMonth: 2 },
+    }),
+    errors: [],
+  },
+  {
+    name: 'never-resets',
+    description: 'An allowance that never resets stays used up years later',
+    input: input({
+      date: '2031-05-02',
+      subtotal: '10.00',
+      customer: { tags: ['staff'], allowance: periodSnapshot('NEVER', 'all', 0) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: staffOn('NEVER'),
+    }),
+    errors: ['You have used your Staff allowance. It starts again at the next reset.'],
+  },
+  {
+    name: 'month-group-same-month',
+    description: 'A monthly allowance used up stays used up within the month',
+    input: input({
+      date: '2026-11-30',
+      subtotal: '10.00',
+      customer: { tags: ['staff'], allowance: periodSnapshot('MONTH', '2026-11', 0) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: staffOn('MONTH'),
+    }),
+    errors: ['You have used your Staff allowance. It starts again at the next reset.'],
+  },
+  {
+    name: 'month-group-new-month',
+    description: 'A monthly allowance starts full on the first of the month',
+    input: input({
+      date: '2026-12-01',
+      subtotal: '10.00',
+      customer: { tags: ['staff'], allowance: periodSnapshot('MONTH', '2026-11', 0) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: staffOn('MONTH'),
+    }),
+    errors: [],
+  },
+  {
+    name: 'year-group-new-year',
+    description: 'A yearly allowance used up in 2026 starts full on January 1',
+    input: input({
+      date: '2027-01-01',
+      subtotal: '10.00',
+      customer: { tags: ['staff'], allowance: periodSnapshot('YEAR', '2026', 0) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: staffOn('YEAR'),
+    }),
+    errors: [],
+  },
+  {
+    name: 'orders-per-period-one-left',
+    description: 'One order left of two goes through',
+    input: input({
+      subtotal: '40.00',
+      customer: { tags: ['staff'], allowance: snapshot(30000, '2026-Q4', 'staff', 1) },
+      lines: [{ product: FLEECE, quantity: 1 }],
+      config: ORDERS_LIMIT(2),
+    }),
+    errors: [],
+  },
+  {
+    name: 'orders-per-period-legacy-snapshot',
+    description: 'A snapshot written before orders were counted is read as no orders yet',
+    input: input({
+      subtotal: '40.00',
+      customer: { tags: ['staff'], allowance: snapshot(30000) },
+      lines: [{ product: FLEECE, quantity: 1 }],
+      config: ORDERS_LIMIT(1),
+    }),
+    errors: [],
+  },
+  {
+    name: 'edited-allowance-messages',
+    description: 'The edited allowance messages fill {limit}, {total} and {group}',
+    input: input({
+      subtotal: '250.00',
+      customer: { tags: ['staff'], allowance: snapshot(12000) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: { ...CONFIG, messages: { allowance: 'Left {limit}, bag {total}' } },
+    }),
+    errors: ['Left $120.00, bag $250.00'],
+  },
+  {
+    name: 'edited-allowance-used-message',
+    description: 'The edited used-up message fills {group} and {total}',
+    input: input({
+      subtotal: '10.00',
+      customer: { tags: ['staff'], allowance: snapshot(0) },
+      lines: [{ product: MUG, quantity: 1 }],
+      config: { ...CONFIG, messages: { allowanceUsed: '{group} done, bag {total}' } },
+    }),
+    errors: ['Staff done, bag $10.00'],
+  },
+  {
+    name: 'edited-orders-message',
+    description: 'The edited orders message fills {group} and {limit}',
+    input: input({
+      subtotal: '40.00',
+      customer: { tags: ['staff'], allowance: snapshot(30000, '2026-Q4', 'staff', 2) },
+      lines: [{ product: FLEECE, quantity: 1 }],
+      config: { ...ORDERS_LIMIT(2), messages: { ordersPerPeriod: '{group}: {limit} max' } },
+    }),
+    errors: ['Staff: 2 max'],
+  },
+  {
+    name: 'edited-access-message-signed-in',
+    description: 'The edited not-allowed message fills {product}',
+    input: input({
+      subtotal: '30.00',
+      customer: { tags: ['b2b-gold'] },
+      lines: [{ product: FLEECE, quantity: 1 }],
+      config: { ...CONFIG, messages: { notAllowed: 'No {product}' } },
+    }),
+    errors: ['No Staff Fleece'],
+  },
+  {
+    name: 'edited-access-message-guest',
+    description: 'The edited sign-in message fills {product}',
+    input: input({
+      subtotal: '30.00',
+      lines: [{ product: FLEECE, quantity: 1 }],
+      config: { ...CONFIG, messages: { signIn: 'Log in for {product}' } },
+    }),
+    errors: ['Log in for Staff Fleece'],
+  },
+  {
+    name: 'edited-collection-message',
+    description: 'The edited collection message fills {product} with the rule’s name, and {limit}',
+    input: input({
+      subtotal: '45.00',
+      customer: { tags: ['staff'], allowance: snapshot(50000) },
+      lines: [{ product: COFFEE, quantity: 3 }],
+      config: {
+        ...CONFIG,
+        rules: [{ ...CONFIG.rules[1], message: null, maxPerOrder: 2 }],
+        messages: { collectionPerOrder: '{product} max {limit}' },
+      },
+    }),
+    errors: ['Wholesale packs max 2'],
   },
 ];
 

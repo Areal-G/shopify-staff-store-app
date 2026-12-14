@@ -26,6 +26,10 @@ describe('readFunctionConfig', () => {
     expect(readFunctionConfig({ ...CONFIG, groups: [{ ...CONFIG.groups[0], period: 'WEEK' }] })).toBeNull();
     expect(readFunctionConfig({ ...CONFIG, groups: [{ ...CONFIG.groups[0], maxOrderValueCents: 1.5 }] })).toBeNull();
     expect(readFunctionConfig({ ...CONFIG, rules: [{ ...CONFIG.rules[0], allowedTags: 'staff' }] })).toBeNull();
+    // Checkout then says the store is unavailable rather than guessing when quarters start.
+    for (const quarterStartMonth of [0, 13, '2', 1.5])
+      expect(readFunctionConfig({ ...CONFIG, quarterStartMonth })).toBeNull();
+    expect(readFunctionConfig({ ...CONFIG, messages: { orderCap: 5 } })).toBeNull();
   });
 });
 
@@ -106,6 +110,22 @@ describe('evaluateCart', () => {
       }),
     );
     expect(errors).toHaveLength(1);
+  });
+
+  it('falls back to the default wording for a message left blank', () => {
+    const blank = { ...config, messages: { orderCap: '   ' } };
+    const problems = evaluateCart(
+      blank,
+      false,
+      cart({
+        subtotal: '350.00',
+        customer: { id: 'c', tags: ['staff'], allowance: null },
+        lines: [{ quantity: 1, product: { id: 'p', title: 'Mug', collectionIds: [] } }],
+      }),
+    );
+    expect(problems.map((problem) => problem.message)).toContain(
+      'Staff orders can be up to $300.00. This one is $350.00.',
+    );
   });
 
   it('uses the shop’s local date to decide the period', () => {
