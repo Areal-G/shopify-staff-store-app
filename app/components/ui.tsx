@@ -505,18 +505,20 @@ export function ModeChip({ mode }: { mode: 'BLOCK' | 'WARN' | 'OFF' }) {
 }
 
 /** Closes any open <details class="menu"> when the click lands outside it, and on Escape. */
+/** Closes every open menu except the one holding `keep` (all of them when it is null). */
+export function closeMenus(keep: EventTarget | null = null) {
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.menu[open]')) {
+    if (!(keep instanceof Node) || !menu.contains(keep)) menu.open = false;
+  }
+}
+
 export function useCloseMenusOnOutsideClick() {
   useEffect(() => {
-    const close = (keep: EventTarget | null) => {
-      for (const menu of document.querySelectorAll<HTMLDetailsElement>('details.menu[open]')) {
-        if (!(keep instanceof Node) || !menu.contains(keep)) menu.open = false;
-      }
-    };
     const onClick = (event: MouseEvent) => {
-      close(event.target);
+      closeMenus(event.target);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close(null);
+      if (event.key === 'Escape') closeMenus();
     };
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKey);

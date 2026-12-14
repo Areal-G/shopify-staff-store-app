@@ -7,6 +7,7 @@ import { resetDatabase, prisma } from '../support/db';
 import { createAdminClient } from '../../app/services/admin-client.server';
 import { balanceFor } from '../../app/services/allowances.server';
 import { employeeDirectory, moveToGroup } from '../../app/services/employee-directory.server';
+import { buildPreview } from '../../app/services/preview.server';
 import { attentionItems, groupUsage, periodInfo, spendingByMonth } from '../../app/services/overview.server';
 
 describe('demo data', () => {
@@ -107,6 +108,44 @@ describe('demo data', () => {
     });
     const moved = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'employee.moved' } });
     expect(moved.summary).toBe('Moved Ana Silva from Staff to Managers');
+  });
+
+  it('previews a cart as checkout would see it, from the address', async () => {
+    const now = new Date('2026-12-14T17:00:00Z');
+    vi.setSystemTime(now);
+    await resetDatabase();
+    await seedDemoData('seeded', now);
+    const shop = await prisma.shop.findUniqueOrThrow({ where: { domain: DEMO_SHOP_DOMAIN } });
+    const admin = createAdminClient(demoAdminApi().transport);
+    const staff = await prisma.group.findFirstOrThrow({ where: { customerTag: 'staff' } });
+    const priya = await prisma.employee.findFirstOrThrow({ where: { email: 'priya.shah@mail.example' } });
+
+    // From a group's page: someone in that group with a store account.
+    const fromGroup = await buildPreview(shop, admin, true, new URLSearchParams(`group=${staff.id}&items=`));
+    expect(fromGroup.shopper?.line).toMatch(/^Staff · /);
+    expect(fromGroup.problems).toEqual([]);
+
+    const opening = await buildPreview(shop, admin, true, new URLSearchParams(`who=${priya.id}`));
+    expect(opening.cart.map((line) => [line.title, line.quantity])).toEqual([
+      ['Chef jacket', 4],
+      ['Coffee beans 5 kg', 1],
+      ['Wool scarf', 1],
+    ]);
+    expect(opening.problems.map((problem) => problem.fix)).toEqual([
+      'remove it',
+      'lower the quantity to 3',
+      'the fixes above bring it to $165.00',
+    ]);
+    expect((await prisma.shop.findUniqueOrThrow({ where: { domain: shop.domain } })).previewTriedAt).not.toBeNull();
+
+    const fixed = await buildPreview(shop, admin, true, new URLSearchParams(`who=${opening.who}&items=8001x3,8010x1`));
+    expect(fixed.problems).toEqual([]);
+    expect(fixed.subtotal).toBe('$165.00');
+
+    const guest = await buildPreview(shop, admin, true, new URLSearchParams('who=guest&items=8001x1'));
+    expect(guest.problems.map((problem) => problem.summary)).toEqual([
+      'Chef jacket is only for Staff or Managers, and the shopper is not signed in.',
+    ]);
   });
 
   it('has no reset route outside demo mode', async () => {
