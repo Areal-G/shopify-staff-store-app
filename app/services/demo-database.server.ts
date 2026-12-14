@@ -116,6 +116,8 @@ export function createDemoDatabase(): DemoDatabase {
       if (rows.length > 0) {
         await pglite.exec(`TRUNCATE ${rows.map((row) => `"${row.name}"`).join(', ')} RESTART IDENTITY CASCADE`);
       }
+      // Lets Postgres recycle its write-ahead log; without it the files, kept in memory, grow with every reset.
+      await pglite.exec('CHECKPOINT');
       counter.next = 0;
     },
     async close() {
