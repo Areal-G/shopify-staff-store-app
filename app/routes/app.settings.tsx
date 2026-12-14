@@ -3,7 +3,7 @@ import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import { data, Form, useActionData, useLoaderData, useNavigation } from 'react-router';
 import { DownloadButton } from '../components/DownloadButton';
 import prisma from '../db.server';
-import { dateTime } from '../lib/format';
+import { dateTime, plural } from '../lib/format';
 import { showToast } from '../lib/toast';
 import { AdminApiError } from '../services/admin-client.server';
 import { pushAllowanceSnapshots } from '../services/allowances.server';
@@ -26,6 +26,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       validationEnabled: shop.validationEnabled,
       hasValidation: shop.validationId !== null,
       syncedAt: shop.configSyncedAt ? dateTime(shop.configSyncedAt, shop.timezone) : null,
+      snapshotsFailed: shop.snapshotsFailedAt !== null,
       configVersion: shop.configVersion,
     },
     requests: requests.map((item) => ({
@@ -50,9 +51,18 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       return data({ toast: 'Checkout rules are off', isError: false });
     }
     if (intent === 'sync') {
+      const startedAt = new Date();
       await pushFunctionConfig(shop, admin);
       const count = await pushAllowanceSnapshots(shop, admin);
-      return data({ toast: `Rules and ${String(count)} allowance balances sent to Shopify`, isError: false });
+      // Clears the warning unless another balance failed while this sync ran.
+      await prisma.shop.updateMany({
+        where: { domain: shop.domain, snapshotsFailedAt: { lt: startedAt } },
+        data: { snapshotsFailedAt: null },
+      });
+      return data({
+        toast: `Rules and ${plural(count, 'allowance balance')} sent to Shopify`,
+        isError: false,
+      });
     }
   } catch (error) {
     // The usual cause: the Function is not deployed yet (shopify app deploy), or the store's plan

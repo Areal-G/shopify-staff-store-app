@@ -51,6 +51,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     checkout: {
       enabled: shop.validationEnabled,
       synced: shop.configSyncedAt !== null,
+      balancesFailed: shop.snapshotsFailedAt !== null,
     },
     counts: { groups: groups.length, employees, rules },
     attention,
@@ -95,6 +96,14 @@ export default function Overview() {
           <s-paragraph>
             Checkout is still using the previous rules. Open <s-link href="/app/settings">Settings</s-link> and press
             Sync now.
+          </s-paragraph>
+        </s-banner>
+      )}
+      {data.checkout.enabled && data.checkout.balancesFailed && (
+        <s-banner tone="warning" heading="Some allowance balances did not reach Shopify">
+          <s-paragraph>
+            Checkout may be using an older balance for some employees. Open{' '}
+            <s-link href="/app/settings">Settings</s-link> and press Sync now to send every balance again.
           </s-paragraph>
         </s-banner>
       )}

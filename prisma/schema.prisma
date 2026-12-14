@@ -40,9 +40,11 @@ model Shop {
   // The checkout validation that runs our Function (gid://shopify/Validation/...).
   validationId      String?
   validationEnabled Boolean   @default(false)
-  // Bumped on every change to groups or rules; the Function config carries it.
+  // Bumped on every change to groups or rules; a push checks it again after writing (sync.server.ts).
   configVersion     Int       @default(0)
   configSyncedAt    DateTime?
+  /// Set when an allowance balance could not be written to Shopify; cleared by a full sync.
+  snapshotsFailedAt DateTime?
   installedAt       DateTime  @default(now())
   uninstalledAt     DateTime?
   createdAt         DateTime  @default(now())

@@ -70,16 +70,7 @@ export async function balanceFor(shop: Shop, employee: Employee & { group: Group
   return (await balancesFor(shop, [employee], now)).get(employee.id) ?? null;
 }
 
-/**
- * Writes each employee's current-period snapshot to their customer record, where the checkout Function
- * reads it. Only employees with a customer, an active status and a group with an allowance get one.
- */
-export async function pushAllowanceSnapshots(
-  shop: Shop,
-  admin: AdminClient,
-  where: Prisma.EmployeeWhereInput = {},
-  now = new Date(),
-): Promise<number> {
+async function snapshotsFor(shop: Shop, where: Prisma.EmployeeWhereInput, now: Date) {
   const employees = await prisma.employee.findMany({
     where: {
       shopDomain: shop.domain,
@@ -91,36 +82,69 @@ export async function pushAllowanceSnapshots(
     include: { group: true },
   });
   const balances = await balancesFor(shop, employees, now);
-  const metafields = [];
+  const snapshots = new Map<string, AllowanceSnapshot>();
   for (const employee of employees) {
     const balance = balances.get(employee.id);
     if (!balance || !employee.group || !employee.customerId || balance.summary.remainingCents === null) continue;
-    const snapshot: AllowanceSnapshot = {
+    snapshots.set(employee.customerId, {
       v: 1,
       groupTag: employee.group.customerTag,
       period: employee.group.period,
       periodKey: balance.periodKey,
       remainingCents: balance.summary.remainingCents,
       currency: shop.currency,
-    };
-    metafields.push({
-      ownerId: employee.customerId,
-      namespace: METAFIELD_NAMESPACE,
-      key: ALLOWANCE_KEY,
-      value: snapshot,
     });
   }
-  await setJsonMetafields(admin, metafields);
-  return metafields.length;
+  return snapshots;
 }
 
-/** Same as pushAllowanceSnapshots, but a failure is logged instead of failing the request that changed the data. */
+/**
+ * Writes each employee's current-period snapshot to their customer record, where the checkout Function
+ * reads it. Only employees with a customer, an active status and a group with an allowance get one.
+ *
+ * Two orders close together push in parallel, and the older balance can land last. So after writing, the
+ * balances are read again and any that moved are written again: the last push to finish always checks the
+ * latest ledger, so Shopify ends up with the latest balance.
+ */
+export async function pushAllowanceSnapshots(
+  shop: Shop,
+  admin: AdminClient,
+  where: Prisma.EmployeeWhereInput = {},
+  now = new Date(),
+): Promise<number> {
+  let pending = await snapshotsFor(shop, where, now);
+  const written = new Set<string>();
+  for (let round = 0; round < 3 && pending.size > 0; round++) {
+    await setJsonMetafields(
+      admin,
+      [...pending].map(([ownerId, snapshot]) => ({
+        ownerId,
+        namespace: METAFIELD_NAMESPACE,
+        key: ALLOWANCE_KEY,
+        value: snapshot,
+      })),
+    );
+    for (const ownerId of pending.keys()) written.add(ownerId);
+    const sent = pending;
+    const latest = await snapshotsFor(shop, { ...where, customerId: { in: [...sent.keys()] } }, now);
+    pending = new Map(
+      [...latest].filter(([ownerId, snapshot]) => JSON.stringify(snapshot) !== JSON.stringify(sent.get(ownerId))),
+    );
+  }
+  return written.size;
+}
+
+/**
+ * Same as pushAllowanceSnapshots, but a failure is logged and flagged on the overview (Sync now sends every
+ * balance again) instead of failing the request that changed the data.
+ */
 export async function pushSnapshotsQuietly(shop: Shop, admin: AdminClient | null, where: Prisma.EmployeeWhereInput) {
   if (!admin) return;
   try {
     await pushAllowanceSnapshots(shop, admin, where);
   } catch (error) {
     console.error('[allowance] could not update the checkout snapshot', error);
+    await prisma.shop.update({ where: { domain: shop.domain }, data: { snapshotsFailedAt: new Date() } });
   }
 }
 
