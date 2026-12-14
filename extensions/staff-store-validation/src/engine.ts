@@ -214,7 +214,7 @@ export function findProblems(config: FunctionConfig | null, configInvalid: boole
 
   const group = cart.customer ? groupFor(config, cart.customer.tags) : null;
   const problems = accessProblems(config, cart, group);
-  if (!group) return problems;
+  if (!group || group.paused) return problems;
 
   const hasMoneyLimits = group.maxOrderValueCents !== null || group.allowanceCents !== null;
   if (hasMoneyLimits && cart.currency !== config.currency) {

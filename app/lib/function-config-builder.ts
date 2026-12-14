@@ -21,7 +21,7 @@ export interface GroupRow {
   maxQuantityPerProduct: number | null;
   maxOrderValueCents: number | null;
   maxOrdersPerPeriod?: number | null;
-  /** Paused groups are left out of checkout. */
+  /** A paused group keeps its people (checkout must pick the same group as the app) but has no limits. */
   enabled?: boolean;
 }
 
@@ -79,7 +79,6 @@ export function buildFunctionConfig(
     quarterStartMonth: quarterStartOrDefault(options.quarterStartMonth),
     messages: storedMessages(options.messages),
     groups: [...groups]
-      .filter((group) => group.enabled !== false)
       .sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name))
       .map((group) => ({
         tag: normalizeTag(group.customerTag),
@@ -89,6 +88,7 @@ export function buildFunctionConfig(
         maxQuantityPerProduct: group.maxQuantityPerProduct,
         maxOrderValueCents: group.maxOrderValueCents,
         maxOrdersPerPeriod: group.maxOrdersPerPeriod ?? null,
+        ...(group.enabled === false ? { paused: true } : {}),
       })),
     rules: rules
       .map((rule) => ({ ...rule, allowedTags: rule.anyGroup ? allGroupTags : rule.allowedTags }))

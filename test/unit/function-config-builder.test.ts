@@ -44,6 +44,23 @@ describe('buildFunctionConfig', () => {
     expect(variables).toEqual({ collectionIds: ['gid://shopify/Collection/1'], customerTags: ['b2b-gold', 'staff'] });
   });
 
+  it('keeps a paused group in its place, marked paused, so checkout picks the same group as the app', () => {
+    const { config } = buildFunctionConfig('USD', [staff, { ...gold, enabled: false }], []);
+    expect(config.groups.map((group) => [group.tag, group.paused ?? false])).toEqual([
+      ['b2b-gold', true],
+      ['staff', false],
+    ]);
+    expect(readFunctionConfig(JSON.parse(JSON.stringify(config)))).toEqual(config);
+    const errors = evaluateCart(config, false, {
+      localDate: '2026-12-14',
+      currency: 'USD',
+      subtotal: '9000.00',
+      customer: { id: 'c', tags: ['staff', 'b2b-gold'], allowance: null },
+      lines: [{ quantity: 40, product: { id: 'p', title: 'Mug', collectionIds: [] } }],
+    });
+    expect(errors).toEqual([]);
+  });
+
   it('leaves out disabled and empty rules', () => {
     const { config } = buildFunctionConfig(
       'USD',

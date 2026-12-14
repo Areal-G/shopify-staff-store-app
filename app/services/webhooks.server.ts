@@ -191,7 +191,8 @@ async function afterOrder(shop: Shop, employeeId: string, payload: OrderPayload,
   try {
     const employee = await prisma.employee.findUnique({ where: { id: employeeId }, include: { group: true } });
     const group = employee?.group;
-    if (!employee || !group) return;
+    // A paused group has no limits to break and no allowance to run low.
+    if (!employee || !group?.enabled) return;
     const balance = await balanceFor(shop, employee);
     const money = (cents: number) => formatMinorPlain(cents, shop.currency);
     const broken: string[] = [];

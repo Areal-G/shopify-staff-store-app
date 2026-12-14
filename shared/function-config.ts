@@ -30,6 +30,11 @@ export interface GroupConfig {
   maxOrderValueCents: number | null;
   /** Orders a customer can place per period. Missing in configs written before the limit existed. */
   maxOrdersPerPeriod?: number | null;
+  /**
+   * A paused group still decides who is in it (so the app and checkout agree on the group), but none of its
+   * limits are checked. Missing means on.
+   */
+  paused?: boolean;
 }
 
 export interface AccessRuleConfig {
@@ -109,6 +114,7 @@ function readGroup(value: Json): GroupConfig | null {
   if (maxOrderValueCents !== null && !isCount(maxOrderValueCents)) return null;
   const maxOrders = optionalCount(value.maxOrdersPerPeriod);
   if (!maxOrders.ok) return null;
+  if (value.paused !== undefined && typeof value.paused !== 'boolean') return null;
   return {
     tag,
     name,
@@ -117,6 +123,7 @@ function readGroup(value: Json): GroupConfig | null {
     maxQuantityPerProduct,
     maxOrderValueCents,
     maxOrdersPerPeriod: maxOrders.value,
+    ...(value.paused ? { paused: true } : {}),
   };
 }
 

@@ -417,6 +417,29 @@ export const CASES: Case[] = [
     }),
     errors: ['Wholesale packs: you can buy up to 2 per order.'],
   },
+  {
+    name: 'paused-group-has-no-limits',
+    description:
+      'A customer in a paused group (B2B Gold) is still in it, ahead of Staff, and has no limits at checkout',
+    input: input({
+      subtotal: '900.00',
+      customer: { tags: ['staff', 'b2b-gold'], allowance: snapshot(0) },
+      lines: [{ product: COFFEE, quantity: 60 }],
+      config: { ...CONFIG, groups: [{ ...CONFIG.groups[0], paused: true }, CONFIG.groups[1]] },
+    }),
+    errors: [],
+  },
+  {
+    name: 'paused-group-keeps-access',
+    description: 'Pausing a group turns off its limits, not what its people may buy',
+    input: input({
+      subtotal: '60.00',
+      customer: { tags: ['staff'] },
+      lines: [{ product: FLEECE, quantity: 9 }],
+      config: { ...CONFIG, groups: [CONFIG.groups[0], { ...CONFIG.groups[1], paused: true }] },
+    }),
+    errors: [],
+  },
 ];
 
 export function expectedOutput(errors: string[]) {

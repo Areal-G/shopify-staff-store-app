@@ -241,7 +241,10 @@ function pick(group: Group) {
   };
 }
 
-/** Pausing leaves the group out of checkout (no limits, no allowance check); its people keep their history. */
+/**
+ * Pausing turns off the group's limits and allowance check at checkout. Its people stay in it (checkout still
+ * picks it by priority, so the app and checkout agree on the group) and keep their history.
+ */
 export async function setGroupEnabled(
   shop: Shop,
   admin: AdminClient,

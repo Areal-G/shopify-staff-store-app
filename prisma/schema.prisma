@@ -112,7 +112,7 @@ model Group {
   maxOrderValueCents    Int?
   /// Orders a customer can place per period (counted since the last reset).
   maxOrdersPerPeriod    Int?
-  /// A paused group is left out of checkout: its limits and allowance are not checked.
+  /// A paused group keeps its people, but checkout does not check its limits or allowance.
   enabled               Boolean         @default(true)
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
