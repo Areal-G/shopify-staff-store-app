@@ -13,9 +13,17 @@ include_config_on_deploy = true
 # customers: tags, the allowance metafield and creating staff customers from an import
 # orders: orders/create and orders/cancelled for spend tracking
 # products: collection names for access rules
+# themes: Settings checks that the theme shows the "My staff allowance" block
 # validations: the checkout validation that runs the Function, and its metafields
 # store credit: issuing allowances and top-ups as store credit
 scopes = "read_customers,write_customers,read_orders,read_products,read_themes,read_validations,write_validations,read_store_credit_accounts,write_store_credit_account_transactions"
+
+# The theme blocks read the shopper's allowance from /apps/staff-store/* on the shop's own domain, which
+# Shopify forwards, signed, to /proxy/* here.
+[app_proxy]
+url = "https://example.com/proxy"
+subpath = "staff-store"
+prefix = "apps"
 
 [auth]
 redirect_urls = ["https://example.com/auth/callback"]
