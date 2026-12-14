@@ -2,6 +2,7 @@
 
 import type { Prisma } from '@prisma/client';
 import prisma from '../db.server';
+import type { AuditCategory, AuditFilters } from '../lib/audit-query';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -29,9 +30,6 @@ export async function audit(db: Db, shopDomain: string, input: AuditInput): Prom
 }
 
 export const AUDIT_PAGE_SIZE = 50;
-
-export const AUDIT_CATEGORIES = ['balances', 'setup', 'imports', 'store'] as const;
-export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
 /** Which events each filter tab shows. */
 export function categoryWhere(category: AuditCategory): Prisma.AuditEventWhereInput {
@@ -62,16 +60,6 @@ export function categoryWhere(category: AuditCategory): Prisma.AuditEventWhereIn
     case 'store':
       return { OR: [{ actor: { startsWith: 'webhook:' } }, { actor: 'checkout' }] };
   }
-}
-
-export interface AuditFilters {
-  subjectType?: string | null;
-  subjectId?: string | null;
-  category?: AuditCategory | null;
-  actor?: string | null;
-  /** Only events from the last N days. */
-  sinceDays?: number | null;
-  before?: string | null;
 }
 
 function auditWhere(shopDomain: string, options: AuditFilters, now = new Date()): Prisma.AuditEventWhereInput {

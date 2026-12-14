@@ -5,7 +5,8 @@ import { seedDemoData } from '../../app/services/demo-seed.server';
 import { action as demoReset } from '../../app/routes/app.demo.reset';
 import { resetDatabase, prisma } from '../support/db';
 import { createAdminClient } from '../../app/services/admin-client.server';
-import { balanceFor } from '../../app/services/allowances.server';
+import { balanceFor, undoManualEntry } from '../../app/services/allowances.server';
+import { auditLogView } from '../../app/services/audit-log.server';
 import { employeeDirectory, moveToGroup } from '../../app/services/employee-directory.server';
 import { buildPreview } from '../../app/services/preview.server';
 import { attentionItems, groupUsage, periodInfo, spendingByMonth } from '../../app/services/overview.server';
@@ -146,6 +147,32 @@ describe('demo data', () => {
     expect(guest.problems.map((problem) => problem.summary)).toEqual([
       'Chef jacket is only for Staff or Managers, and the shopper is not signed in.',
     ]);
+  });
+
+  it('groups the audit log by day and offers Undo only while a top-up can be undone', async () => {
+    const now = new Date('2026-12-14T17:00:00Z');
+    vi.setSystemTime(now);
+    await resetDatabase();
+    await seedDemoData('seeded', now);
+    const shop = await prisma.shop.findUniqueOrThrow({ where: { domain: DEMO_SHOP_DOMAIN } });
+    const admin = createAdminClient(demoAdminApi().transport);
+
+    const view = await auditLogView(shop, new URLSearchParams('tab=balances'), now);
+    expect(view.days[0]?.heading).toBe('Today · Dec 14');
+    const topUp = view.days[0]?.events.find((event) => event.summary.startsWith('Topped up Hana Kim'));
+    expect(topUp?.undoEntryId).toEqual(expect.any(String));
+    const credit = view.days[0]?.events.find((event) => event.summary.startsWith('Issued'));
+    expect(credit?.chip).toEqual({ tone: 'ok', text: 'Confirmed by your store' });
+
+    await undoManualEntry(shop, admin, 'admin:demo', topUp?.undoEntryId ?? '');
+    const after = await auditLogView(shop, new URLSearchParams('tab=balances'), now);
+    const afterEvents = after.days.flatMap((day) => day.events);
+    expect(afterEvents.find((event) => event.id === topUp?.id)?.undoEntryId).toBeNull();
+    expect(afterEvents.map((event) => event.summary)).toContain('Undid the $150.00 top-up for Hana Kim');
+
+    const stopped = await auditLogView(shop, new URLSearchParams('tab=store&range=all'), now);
+    const lucia = stopped.days.flatMap((day) => day.events).find((event) => event.summary.includes('Lucia'));
+    expect(lucia?.link?.label).toBe('Open in preview');
   });
 
   it('has no reset route outside demo mode', async () => {

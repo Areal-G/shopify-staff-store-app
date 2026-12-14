@@ -14,7 +14,8 @@ import {
   type IconName,
   type TileTone,
 } from '../components/ui';
-import { actorLabel, dayAndTime, eventColour, localDay, moneyShort, plural, timeAgo } from '../lib/format';
+import { eventKind } from '../lib/audit-events';
+import { actorLabel, dayAndTime, localDay, moneyShort, plural, timeAgo } from '../lib/format';
 import { requireAdmin } from '../services/context.server';
 import {
   attentionItems,
@@ -127,7 +128,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     resetGroups: tracked.filter((group) => group.period !== 'NEVER').map((group) => group.name),
     recent: recent.map((event) => ({
       id: event.id,
-      colour: eventColour(event.action),
+      kind: eventKind(event.action),
       summary: event.summary,
       who: actorLabel(event.actor),
       when:
@@ -484,7 +485,7 @@ export default function Overview() {
           <ol className="grid-2" style={{ listStyle: 'none', padding: 0, margin: 0, gap: '14px 32px' }}>
             {data.recent.map((event) => (
               <li key={event.id} className="inline g10" style={{ alignItems: 'flex-start', flexWrap: 'nowrap' }}>
-                <span className="feed-dot" style={{ background: event.colour }} />
+                <span className={`feed-dot ${event.kind}`} />
                 <div>
                   <WithAmounts text={event.summary} />
                   <div className="sm mut">
