@@ -184,10 +184,11 @@ describe('demo data', () => {
       ['Coffee beans 5 kg', 1],
       ['Wool scarf', 1],
     ]);
+    // In cart order, as the board lists them, and the money fix names the fixes it counts on.
     expect(opening.problems.map((problem) => problem.fix)).toEqual([
-      'remove it',
       'lower the quantity to 3',
-      'the fixes above bring it to $165.00',
+      'remove it',
+      'fixing 1 and 2 brings it to $165.00',
     ]);
     expect((await prisma.shop.findUniqueOrThrow({ where: { domain: shop.domain } })).previewTriedAt).not.toBeNull();
 

@@ -16,6 +16,7 @@ import {
   productNumber,
   subtotalOf,
   type PreviewItem,
+  inCartOrder,
 } from '../lib/preview-cart';
 import { localDateAt } from '../lib/time-zones';
 import type { AdminClient } from './admin-client.server';
@@ -131,25 +132,29 @@ export async function buildPreview(shop: Shop, admin: AdminClient, demo: boolean
     cart.map((line) => line.quantity),
   );
   const started = performance.now();
-  const problems = findProblems(config, false, {
-    localDate: formatLocalDate(localDateAt(new Date(), shop.timezone)),
-    currency: shop.currency,
-    subtotal: minorToDecimal(subtotalCents, shop.currency),
-    customer,
-    lines: cart.map((line) => ({
-      quantity: line.quantity,
-      product: { id: line.id, title: line.title, collectionIds: line.collections.map((item) => item.id) },
-    })),
-  });
+  const problems = inCartOrder(
+    findProblems(config, false, {
+      localDate: formatLocalDate(localDateAt(new Date(), shop.timezone)),
+      currency: shop.currency,
+      subtotal: minorToDecimal(subtotalCents, shop.currency),
+      customer,
+      lines: cart.map((line) => ({
+        quantity: line.quantity,
+        product: { id: line.id, title: line.title, collectionIds: line.collections.map((item) => item.id) },
+      })),
+    }),
+  );
   const checkedMs = performance.now() - started;
   if (cart.length) await markPreviewTried(shop);
 
   const group = customer ? groupFor(config, customer.tags) : null;
   const shopperName = employee ? (employee.firstName ?? personName(employee)) : 'the shopper';
   const fixedSubtotalCents = subtotalOf(cart, fixedQuantities(cart, problems));
-  const explained = problems.map((problem) => ({
+  const lineFixes = problems.flatMap((problem, index) => (problem.lines.length ? [index + 1] : []));
+  const explained = problems.map((problem, index) => ({
     problem,
     ...explainProblem(problem, {
+      lineFixNumbers: lineFixes.filter((number) => number <= index),
       lines: cart,
       groupName: group?.name ?? '',
       allowedGroups: allowedGroupNames(config, problem.ruleId),

@@ -2,7 +2,7 @@
 // Pure functions, so the page and the tests read the same rules.
 
 import type { Problem } from '../../extensions/staff-store-validation/src/engine';
-import { money, plural } from './format';
+import { joinNames, money, plural } from './format';
 
 /** A preview cart can hold this many different products. */
 export const MAX_PREVIEW_LINES = 12;
@@ -94,6 +94,8 @@ interface ExplainContext {
   ruleName: string;
   /** The subtotal once the line fixes are made. */
   fixedSubtotalCents: number;
+  /** The numbers (from 1) of the problems listed before this one whose fixes change lines. */
+  lineFixNumbers: readonly number[];
   shopperName: string;
   currency: string;
 }
@@ -102,7 +104,10 @@ function moneyFix(problem: Problem, context: ExplainContext, topUp: boolean): st
   const limit = problem.limit ?? 0;
   const actual = problem.actual ?? 0;
   if (context.fixedSubtotalCents < actual && context.fixedSubtotalCents <= limit) {
-    return `the fixes above bring it to ${money(context.fixedSubtotalCents, context.currency)}`;
+    const total = money(context.fixedSubtotalCents, context.currency);
+    return context.lineFixNumbers.length
+      ? `fixing ${joinNames(context.lineFixNumbers.map(String))} brings it to ${total}`
+      : `the fixes above bring it to ${total}`;
   }
   const over = money(Math.min(context.fixedSubtotalCents, actual) - limit, context.currency);
   return topUp ? `remove items worth ${over}, or top up ${context.shopperName}` : `remove items worth ${over}`;
@@ -182,4 +187,13 @@ export function explainProblem(problem: Problem, context: ExplainContext): Probl
         apply: null,
       };
   }
+}
+
+/**
+ * Problems in the order of the cart lines they are about, as the shopper reads the cart; problems about
+ * the whole order (its total, the allowance) come last. Checkout itself lists them in its own order.
+ */
+export function inCartOrder(problems: readonly Problem[]): Problem[] {
+  const firstLine = (problem: Problem) => (problem.lines.length ? Math.min(...problem.lines) : Number.MAX_SAFE_INTEGER);
+  return [...problems].sort((a, b) => firstLine(a) - firstLine(b));
 }

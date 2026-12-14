@@ -3,6 +3,7 @@ import { MESSAGE_KEYS } from '../../shared/messages';
 import type { Problem } from '../../extensions/staff-store-validation/src/engine';
 import {
   explainProblem,
+  inCartOrder,
   fixedQuantities,
   formatItems,
   MAX_PREVIEW_LINES,
@@ -29,6 +30,7 @@ const CONTEXT = {
   fixedSubtotalCents: 16500,
   shopperName: 'Priya',
   currency: 'USD',
+  lineFixNumbers: [],
 };
 
 describe('the preview cart in the address', () => {
@@ -166,5 +168,21 @@ describe('fixing the cart', () => {
         },
       }
     `);
+  });
+});
+
+describe('the order of problems', () => {
+  it('follows the cart lines, with whole-order problems last', () => {
+    const quantity: Problem = { kind: 'quantity', message: '', lines: [0], limit: 3, actual: 4 };
+    expect(inCartOrder([ORDER_CAP, NOT_ALLOWED, quantity]).map((problem) => problem.kind)).toEqual([
+      'quantity',
+      'notAllowed',
+      'orderCap',
+    ]);
+  });
+
+  it('names the earlier fixes a money fix counts on', () => {
+    const explained = explainProblem(ORDER_CAP, { ...CONTEXT, lineFixNumbers: [1, 2] });
+    expect(explained.fix).toBe('fixing 1 and 2 brings it to $165.00');
   });
 });
