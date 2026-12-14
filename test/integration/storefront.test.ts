@@ -155,14 +155,25 @@ describe('hiding Add to cart', () => {
       hide: true,
       message: 'Sign in with an eligible account to buy Chef jacket.',
     });
-    expect(await productAccess(shop, CHEF_JACKET, { id: 'gid://shopify/Customer/1', tags: ['vip'] })).toEqual({
+    expect(await productAccess(shop, CHEF_JACKET, 'gid://shopify/Customer/1')).toEqual({
       hide: true,
       message: 'Chef jacket is not available on your account.',
     });
-    expect(await productAccess(shop, CHEF_JACKET, { id: 'gid://shopify/Customer/1', tags: ['staff'] })).toEqual({
+    expect(await productAccess(shop, CHEF_JACKET, await customerOf('ana.silva@fernhill.example'))).toEqual({
       hide: false,
       message: null,
     });
+  });
+
+  it('goes by the tags the app holds for the customer, not ones the page sends', async () => {
+    const ana = await prisma.employee.findFirstOrThrow({ where: { email: 'ana.silva@fernhill.example' } });
+    await prisma.employee.update({ where: { id: ana.id }, data: { tags: [] } });
+    expect(await productAccess(shop, CHEF_JACKET, ana.customerId)).toMatchObject({ hide: true });
+  });
+
+  it('hides nothing while checkout rules are off', async () => {
+    const off = await prisma.shop.update({ where: { domain: shop.domain }, data: { validationEnabled: false } });
+    expect(await productAccess(off, CHEF_JACKET, null)).toEqual({ hide: false, message: null });
   });
 
   it('leaves rules set to block at checkout to checkout', async () => {

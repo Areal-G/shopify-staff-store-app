@@ -161,10 +161,10 @@
 
   /** @param {HTMLElement} embed */
   async function hideAddToCart(embed) {
-    const { root = '/', product, title = '', collections = '', tags = '' } = embed.dataset;
+    const { root = '/', product, title = '', collections = '' } = embed.dataset;
     if (!product) return;
     const access = /** @type {ProductAccess} */ (
-      await getJson(proxyUrl(root, 'access', { product, title, collections, tags }))
+      await getJson(proxyUrl(root, 'access', { product, title, collections }))
     );
     if (!access.hide) return;
     const buttons = document.querySelectorAll(ADD_TO_CART);

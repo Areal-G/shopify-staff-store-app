@@ -5,7 +5,6 @@
 import { MAX_INPUT_LIST } from '../../shared/function-config';
 
 const NUMERIC_ID = /^\d{1,20}$/;
-const MAX_TAGS = 250;
 const MAX_TEXT = 255;
 /** One million in minor units of any currency is far past any bag the blocks would check. */
 const MAX_BAG_CENTS = 100_000_000_000;
@@ -45,11 +44,15 @@ export function bagQuery(params: URLSearchParams): BagQuery | null {
 }
 
 export interface ProductQuery {
-  product: { id: string; title: string; collectionIds: string[] };
-  tags: string[];
+  id: string;
+  title: string;
+  collectionIds: string[];
 }
 
-/** The product page's product, its collections and the shopper's tags. Null without a valid product id. */
+/**
+ * The product page's product and its collections. Null without a valid product id. The shopper's tags are
+ * not read from the query: the app looks them up by the signed customer id.
+ */
 export function productQuery(params: URLSearchParams): ProductQuery | null {
   const id = numericId(params.get('product'));
   if (!id) return null;
@@ -57,8 +60,5 @@ export function productQuery(params: URLSearchParams): ProductQuery | null {
   const collectionIds = list(params.get('collections'), MAX_INPUT_LIST)
     .filter((item) => NUMERIC_ID.test(item))
     .map((item) => `gid://shopify/Collection/${item}`);
-  return {
-    product: { id: `gid://shopify/Product/${id}`, title, collectionIds },
-    tags: list(params.get('tags'), MAX_TAGS).map((tag) => tag.toLowerCase()),
-  };
+  return { id: `gid://shopify/Product/${id}`, title, collectionIds };
 }

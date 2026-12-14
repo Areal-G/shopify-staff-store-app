@@ -11,6 +11,7 @@ import { ruleCollectionTitles } from '../lib/rule-collections';
 import type { Period } from '../../shared/periods';
 import { balanceFor } from './allowances.server';
 import { PERIOD_THIS } from './overview.server';
+import { currentMode } from './settings.server';
 import { currentFunctionConfig } from './sync.server';
 import type {
   BagCheck,
@@ -175,13 +176,24 @@ export function bagCheck(
 export async function productAccess(
   shop: Shop,
   product: { id: string; title: string; collectionIds: string[] },
-  customer: { id: string; tags: string[] } | null,
+  customerId: string | null,
 ): Promise<ProductAccess> {
+  // With checkout rules off nothing is enforced, so nothing is hidden either.
+  if (currentMode(shop) === 'OFF') return { hide: false, message: null };
   const hideRules = await prisma.accessRule.findMany({
     where: { shopDomain: shop.domain, enabled: true, mode: 'HIDE' },
     select: { id: true },
   });
   if (hideRules.length === 0) return { hide: false, message: null };
+  // The tags come from the app's own copy (kept by the customers/update webhook), never from the request:
+  // the page could send any tags. Rules only allow group tags, and everyone with one has a row here.
+  const employee = customerId
+    ? await prisma.employee.findFirst({
+        where: { shopDomain: shop.domain, customerId, status: 'ACTIVE' },
+        select: { tags: true },
+      })
+    : null;
+  const customer = customerId ? { id: customerId, tags: employee?.tags ?? [] } : null;
   const { config } = await currentFunctionConfig(shop);
   const hidden = new Set(hideRules.map((rule) => rule.id));
   const problem = findProblems(config, false, {

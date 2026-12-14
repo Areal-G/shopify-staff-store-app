@@ -13,7 +13,6 @@
     data-product="{{ product.id }}"
     data-title="{{ product.title | escape }}"
     data-collections="{{ product.collections | map: 'id' | join: ',' }}"
-    data-tags="{% if customer %}{{ customer.tags | join: ',' | escape }}{% endif %}"
   {%- endif %}
   style="--ssa-accent: {{ block.settings.accent }};"
   hidden

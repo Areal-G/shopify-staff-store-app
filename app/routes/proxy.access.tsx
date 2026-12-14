@@ -10,8 +10,7 @@ const NOTHING_HIDDEN: ProductAccess = { hide: false, message: null };
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const context = await requireProxy(request);
   if (!context) return proxyJson(NOTHING_HIDDEN);
-  const query = productQuery(context.params);
-  if (!query) return proxyJson({ error: 'Send the product id as ?product=123' }, 400);
-  const customer = context.customerId ? { id: context.customerId, tags: query.tags } : null;
-  return proxyJson(await productAccess(context.shop, query.product, customer));
+  const product = productQuery(context.params);
+  if (!product) return proxyJson({ error: 'Send the product id as ?product=123' }, 400);
+  return proxyJson(await productAccess(context.shop, product, context.customerId));
 };

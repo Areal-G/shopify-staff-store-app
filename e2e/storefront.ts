@@ -17,10 +17,10 @@ const ACCOUNT_BLOCK = `<section class="ssa ssa-card" data-staff-allowance data-r
 const BAG_BLOCK = `<section class="ssa ssa-bag" data-staff-bag data-root="/" style="--ssa-accent: #2f5d4b;"
   aria-live="polite" hidden></section>`;
 
-function embed(tags: string): string {
-  const pill = tags ? 'bottom-left' : '';
+function embed(signedIn: boolean): string {
+  const pill = signedIn ? 'bottom-left' : '';
   return `<div class="ssa ssa-embed" data-staff-embed data-root="/" data-account="/account" data-pill="${pill}"
-  data-product="8001" data-title="Chef jacket" data-collections="4101" data-tags="${tags}"
+  data-product="8001" data-title="Chef jacket" data-collections="4101"
   style="--ssa-accent: #2f5d4b;" hidden></div>`;
 }
 
@@ -68,12 +68,11 @@ export async function serveShop(page: Page, appUrl: string, customer: string | n
       return;
     }
     if (url.pathname === '/products/chef-jacket') {
-      const tags = customer ? 'staff' : '';
       await route.fulfill({
         contentType: 'text/html',
         body: shopPage(
           `<main><div><h1>Chef jacket</h1><form action="/cart/add" method="post">
-          <button type="submit" name="add">Add to cart</button></form></div></main>${embed(tags)}`,
+          <button type="submit" name="add">Add to cart</button></form></div></main>${embed(customer !== null)}`,
         ),
       });
       return;
