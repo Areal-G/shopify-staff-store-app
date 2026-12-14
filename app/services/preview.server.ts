@@ -101,6 +101,7 @@ function allowedGroupNames(config: FunctionConfig, ruleId: string | undefined): 
 
 export async function buildPreview(shop: Shop, admin: AdminClient, demo: boolean, params: URLSearchParams) {
   const find = params.get('find')?.trim().slice(0, 60) ?? '';
+  // The picker lists the first 300 people; the chosen one is loaded on their own when further down.
   const employees = await prisma.employee.findMany({
     where: { shopDomain: shop.domain, status: 'ACTIVE' },
     include: { group: true },
@@ -108,7 +109,14 @@ export async function buildPreview(shop: Shop, admin: AdminClient, demo: boolean
     take: 300,
   });
   const who = chooseShopper(employees, params.get('who'), params.get('group'));
-  const employee = employees.find((candidate) => candidate.id === who) ?? null;
+  let employee = employees.find((candidate) => candidate.id === who) ?? null;
+  if (!employee && who !== GUEST_SHOPPER) {
+    employee = await prisma.employee.findFirst({
+      where: { id: who, shopDomain: shop.domain, status: 'ACTIVE' },
+      include: { group: true },
+    });
+    if (employee) employees.unshift(employee);
+  }
 
   let items = parseItems(params.get('items'));
   const { catalog, found, known } = await loadProducts(admin, items, find);

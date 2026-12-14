@@ -196,6 +196,20 @@ describe('demo data', () => {
     expect(fixed.problems).toEqual([]);
     expect(fixed.subtotal).toBe('$165.00');
 
+    // Past the first 300 people on the picker, a chosen shopper is still loaded, not treated as a guest.
+    await prisma.employee.createMany({
+      data: Array.from({ length: 300 }, (_, index) => ({
+        shopDomain: shop.domain,
+        email: `aaron${String(index)}@mail.example`,
+        firstName: 'Aaron',
+        lastName: String(index).padStart(3, '0'),
+        groupId: staff.id,
+      })),
+    });
+    const farDown = await buildPreview(shop, admin, true, new URLSearchParams(`who=${priya.id}&items=8001x4`));
+    expect(farDown.shopper?.line).toMatch(/^Staff · /);
+    expect(farDown.people.map((person) => person.id)).toContain(priya.id);
+
     const guest = await buildPreview(shop, admin, true, new URLSearchParams('who=guest&items=8001x1'));
     expect(guest.problems.map((problem) => problem.summary)).toEqual([
       'Chef jacket is only for Staff or Managers, and the shopper is not signed in.',
