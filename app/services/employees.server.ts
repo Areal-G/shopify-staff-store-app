@@ -13,6 +13,7 @@ import { PERIOD_UNIT } from '../../shared/periods';
 import { netSpent } from '../lib/allowance';
 import { audit } from './audit.server';
 import { tagsForGroup } from './membership.server';
+import { readImportChanges, unchangedSince, type ImportChange } from '../lib/import-changes';
 import { personName, plural } from '../lib/format';
 
 export const EMPLOYEE_PAGE_SIZE = 25;
@@ -85,25 +86,6 @@ export interface ImportOutcome {
   /** The batch that can undo this import for 24 hours. */
   batchId?: string;
   emailsQueued?: number;
-}
-
-/** What one import changed for one employee, so the import can be undone. */
-export interface ImportChange {
-  employeeId: string;
-  created: boolean;
-  before: {
-    groupId: string | null;
-    status: 'ACTIVE' | 'INACTIVE' | 'REDACTED';
-    firstName: string | null;
-    lastName: string | null;
-    customerId: string | null;
-    tags: string[];
-    joinedGroupAt: string | null;
-  } | null;
-  customerId: string | null;
-  tagsAdded: string[];
-  tagsRemoved: string[];
-  customerCreated: boolean;
 }
 
 /** An import can be undone for this long. */
@@ -304,7 +286,14 @@ export async function importEmployees(
         status: 'ACTIVE' as const,
         ...(existing?.groupId === group.id ? {} : { joinedGroupAt: new Date() }),
       };
-      const change = { customerId, tagsAdded, tagsRemoved: stale, customerCreated };
+      const after = {
+        groupId: data.groupId,
+        status: data.status,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        customerId: data.customerId,
+      };
+      const change = { after, customerId, tagsAdded, tagsRemoved: stale, customerCreated };
       if (!existing) {
         const created = await prisma.employee.create({ data: { ...data, shopDomain: shop.domain, email: row.email } });
         touched.push(created.id);
@@ -412,12 +401,23 @@ export async function importEmployees(
   return outcome;
 }
 
-export type UndoImportResult = { ok: true; reverted: number } | { ok: false; message: string };
+export type UndoImportResult =
+  | {
+      ok: true;
+      reverted: number;
+      /** People changed since the import (moved, renamed, removed): left as they are now. */
+      kept: string[];
+      /** People Shopify refused to change back; undoing again retries only these. */
+      failed: string[];
+    }
+  | { ok: false; message: string };
 
 /**
  * Undoes a whole import within 24 hours: tags come back off (and other group tags back on), people it
  * added lose access (or are removed when nothing happened to them since), and people it changed go back to
- * how they were. Store accounts it created in Shopify stay, without the tag.
+ * how they were. Anyone changed since the import, or whose details were erased at their request, is left
+ * as they are. Store accounts it created in Shopify stay, without the tag. A row Shopify refuses is
+ * reported and the import stays undoable, so undoing again finishes the rest.
  */
 export async function undoImport(
   shop: Shop,
@@ -432,67 +432,89 @@ export async function undoImport(
   if (now.getTime() - batch.createdAt.getTime() > IMPORT_UNDO_MS) {
     return { ok: false, message: 'Imports can be undone for 24 hours; this one is older' };
   }
-  // Claim the batch first so two clicks undo it once.
-  const claimed = await prisma.importBatch.updateMany({
-    where: { id: batch.id, undoneAt: null },
-    data: { undoneAt: now, undoneBy: actor },
-  });
-  if (claimed.count === 0) return { ok: false, message: 'This import was already undone' };
+  const changes = readImportChanges(batch.changes);
+  if (!changes) return { ok: false, message: 'This import was saved in a form that cannot be undone' };
 
-  const changes = (batch.changes as unknown as ImportChange[]).slice().reverse();
   const touched: string[] = [];
+  const kept: string[] = [];
+  const failed: string[] = [];
   let reverted = 0;
-  for (const change of changes) {
+  for (const change of [...changes].reverse()) {
+    if (change.undone) continue;
+    const employee = await prisma.employee.findFirst({
+      where: { id: change.employeeId, shopDomain: shop.domain },
+      include: { _count: { select: { ledger: true } } },
+    });
+    if (!employee) {
+      change.undone = true;
+      continue;
+    }
+    if (employee.status === 'REDACTED' || employee.redactedAt || !unchangedSince(change.after, employee)) {
+      kept.push(personName(employee));
+      change.undone = true;
+      continue;
+    }
     try {
       if (change.customerId) {
         if (change.tagsAdded.length) await removeTags(admin, change.customerId, change.tagsAdded);
         if (change.tagsRemoved.length) await addTags(admin, change.customerId, change.tagsRemoved);
       }
-      await prisma.$transaction(async (tx) => {
-        const employee = await tx.employee.findUnique({
-          where: { id: change.employeeId },
-          include: { _count: { select: { ledger: true } } },
-        });
-        if (!employee) return;
-        if (change.created || !change.before) {
-          if (employee._count.ledger === 0) await tx.employee.delete({ where: { id: employee.id } });
-          else {
-            await tx.employee.update({
-              where: { id: employee.id },
-              data: { status: 'INACTIVE', tags: employee.tags.filter((tag) => !change.tagsAdded.includes(tag)) },
-            });
-          }
-          return;
-        }
-        const before = change.before;
-        await tx.employee.update({
-          where: { id: employee.id },
-          data: {
-            groupId: before.groupId,
-            status: before.status,
-            firstName: before.firstName,
-            lastName: before.lastName,
-            customerId: before.customerId,
-            tags: before.tags,
-            joinedGroupAt: before.joinedGroupAt ? new Date(before.joinedGroupAt) : null,
-          },
-        });
-        touched.push(employee.id);
-      });
-      reverted++;
     } catch (error) {
-      console.error('[import] could not undo a row', error instanceof Error ? error.name : 'unknown');
+      if (!(error instanceof AdminApiError)) throw error;
+      failed.push(personName(employee));
+      continue;
     }
+    await prisma.$transaction(async (tx) => {
+      const before = change.before;
+      if (change.created || !before) {
+        if (employee._count.ledger === 0) await tx.employee.delete({ where: { id: employee.id } });
+        else {
+          await tx.employee.update({
+            where: { id: employee.id },
+            data: { status: 'INACTIVE', tags: employee.tags.filter((tag) => !change.tagsAdded.includes(tag)) },
+          });
+        }
+        return;
+      }
+      await tx.employee.update({
+        where: { id: employee.id },
+        data: {
+          groupId: before.groupId,
+          status: before.status,
+          firstName: before.firstName,
+          lastName: before.lastName,
+          customerId: before.customerId,
+          tags: before.tags,
+          joinedGroupAt: before.joinedGroupAt ? new Date(before.joinedGroupAt) : null,
+        },
+      });
+      touched.push(employee.id);
+    });
+    change.undone = true;
+    reverted++;
   }
-  await audit(prisma, shop.domain, {
-    actor,
-    action: 'employees.import_undone',
-    subjectType: 'import',
-    subjectId: batch.id,
-    summary: `Undid the import of ${batch.fileName}: ${plural(reverted, 'person', 'people')} put back`,
+
+  await prisma.$transaction(async (tx) => {
+    await tx.importBatch.update({
+      where: { id: batch.id },
+      data: {
+        changes: changes as unknown as Prisma.InputJsonValue,
+        ...(failed.length ? {} : { undoneAt: now, undoneBy: actor }),
+      },
+    });
+    await audit(tx, shop.domain, {
+      actor,
+      action: 'employees.import_undone',
+      subjectType: 'import',
+      subjectId: batch.id,
+      summary:
+        `Undid the import of ${batch.fileName}: ${plural(reverted, 'person', 'people')} put back` +
+        (kept.length ? `, ${String(kept.length)} changed since and kept as they are` : '') +
+        (failed.length ? `, ${String(failed.length)} still to undo (Shopify refused)` : ''),
+    });
   });
   await pushSnapshotsQuietly(shop, admin, { id: { in: touched } });
-  return { ok: true, reverted };
+  return { ok: true, reverted, kept, failed };
 }
 
 /** Offboarding: the customer loses the group tag (and with it access at checkout); history is kept. */

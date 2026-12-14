@@ -117,6 +117,14 @@ function readFixes(form: FormData): CsvFixes {
   return fixes;
 }
 
+function undoneMessage(result: { reverted: number; kept: string[]; failed: string[] }): string {
+  return (
+    `Import undone: ${plural(result.reverted, 'person', 'people')} back as before` +
+    (result.kept.length ? `. Changed since, so kept as they are: ${result.kept.join(', ')}` : '') +
+    (result.failed.length ? `. Shopify refused ${result.failed.join(', ')}: undo again to finish` : '')
+  );
+}
+
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { shop, admin, actor } = await requireAdmin(request);
   const form = await request.formData();
@@ -127,7 +135,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const result = await undoImport(shop, admin, actor, typeof batchId === 'string' ? batchId : '');
     return data<Result>(
       result.ok
-        ? { step: 'undone', toast: `Import undone: ${plural(result.reverted, 'person', 'people')} back as before` }
+        ? { step: 'undone', toast: undoneMessage(result), isError: result.failed.length > 0 }
         : { step: 'undone', toast: result.message, isError: true },
     );
   }

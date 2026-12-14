@@ -439,13 +439,73 @@ describe('undo', () => {
     expect(fake.customer(ANA)?.tags).toEqual(['managers']);
 
     const undone = await undoImport(shop, admin, ACTOR, outcome.batchId ?? '');
-    expect(undone).toEqual({ ok: true, reverted: 2 });
+    expect(undone).toEqual({ ok: true, reverted: 2, kept: [], failed: [] });
     const ana = await prisma.employee.findFirstOrThrow({ where: { customerId: ANA }, include: { group: true } });
     expect(ana.group?.name).toBe('Staff');
     expect(fake.customer(ANA)?.tags).toEqual(['staff']);
     expect(await prisma.employee.count({ where: { email: 'tom.becker@fernhill.example' } })).toBe(0);
     expect(fake.customer('gid://shopify/Customer/7002')?.tags).toEqual([]);
     expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toMatchObject({ ok: false });
+  });
+
+  it('leaves alone anyone changed since the import, and keeps later changes', async () => {
+    await createGroup();
+    await createGroup({ name: 'Managers', customerTag: 'managers', priority: '10', allowance: '1000.00' });
+    await importCsv('email,group\nana.silva@fernhill.example,Staff\nben.okafor@fernhill.example,Staff');
+    const outcome = await importCsv(
+      'email,group\nana.silva@fernhill.example,Managers\nben.okafor@fernhill.example,Managers',
+    );
+    const ana = await prisma.employee.findFirstOrThrow({ where: { customerId: ANA } });
+    await prisma.employee.update({ where: { id: ana.id }, data: { firstName: 'Anabel' } });
+
+    const undone = await undoImport(shop, admin, ACTOR, outcome.batchId ?? '');
+    expect(undone).toEqual({ ok: true, reverted: 1, kept: ['Anabel Silva'], failed: [] });
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ana.id }, include: { group: true } })).toMatchObject({
+      firstName: 'Anabel',
+      group: { name: 'Managers' },
+    });
+    expect(fake.customer(ANA)?.tags).toEqual(['managers']);
+    const ben = await prisma.employee.findFirstOrThrow({
+      where: { email: 'ben.okafor@fernhill.example' },
+      include: { group: true },
+    });
+    expect(ben.group?.name).toBe('Staff');
+  });
+
+  it('reports rows Shopify refused and lets the undo be tried again for just those', async () => {
+    await createGroup();
+    const outcome = await importCsv('email,group\nana.silva@fernhill.example,Staff\nben.okafor@fernhill.example,Staff');
+    // The undo goes through the rows last first: Ben's tag removal fails every retry.
+    fake.failNext('http-500', 'http-500', 'http-500', 'http-500', 'http-500');
+    const first = await undoImport(shop, admin, ACTOR, outcome.batchId ?? '');
+    expect(first).toEqual({ ok: true, reverted: 1, kept: [], failed: ['Ben Okafor'] });
+    expect(await prisma.importBatch.findUniqueOrThrow({ where: { id: outcome.batchId ?? '' } })).toMatchObject({
+      undoneAt: null,
+    });
+    expect(await prisma.employee.findFirst({ where: { email: 'ben.okafor@fernhill.example' } })).not.toBeNull();
+
+    expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toEqual({
+      ok: true,
+      reverted: 1,
+      kept: [],
+      failed: [],
+    });
+    expect(fake.customer('gid://shopify/Customer/7002')?.tags).toEqual([]);
+    expect(await prisma.employee.count()).toBe(0);
+    expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toEqual({
+      ok: false,
+      message: 'This import was already undone',
+    });
+  });
+
+  it('refuses a batch whose saved changes cannot be read', async () => {
+    await createGroup();
+    const outcome = await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    await prisma.importBatch.update({ where: { id: outcome.batchId ?? '' }, data: { changes: [{ employeeId: 5 }] } });
+    expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toEqual({
+      ok: false,
+      message: 'This import was saved in a form that cannot be undone',
+    });
   });
 
   it('refuses to undo an import after 24 hours', async () => {
