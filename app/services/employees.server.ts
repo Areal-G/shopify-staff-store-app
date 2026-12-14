@@ -91,6 +91,16 @@ export interface ImportOutcome {
 /** An import can be undone for this long. */
 export const IMPORT_UNDO_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * An import's saved changes hold names, emails and tags, and only Undo reads them. Once the undo window has
+ * passed they are deleted, at the next import or undo (the audit log keeps the record of what happened).
+ */
+async function forgetOldImports(tx: Prisma.TransactionClient, shopDomain: string, now: Date): Promise<void> {
+  await tx.importBatch.deleteMany({
+    where: { shopDomain, createdAt: { lt: new Date(now.getTime() - IMPORT_UNDO_MS) } },
+  });
+}
+
 export type ImportPlanKind = 'NEW' | 'UPDATE' | 'UNCHANGED';
 
 export interface ImportPlanRow {
@@ -348,6 +358,7 @@ export async function importEmployees(
 
   const fileName = (options.fileName ?? 'employees.csv').slice(0, 120);
   const batch = await prisma.$transaction(async (tx) => {
+    await forgetOldImports(tx, shop.domain, new Date());
     const saved = await tx.importBatch.create({
       data: {
         shopDomain: shop.domain,
@@ -427,11 +438,12 @@ export async function undoImport(
   now = new Date(),
 ): Promise<UndoImportResult> {
   const batch = await prisma.importBatch.findFirst({ where: { id: batchId, shopDomain: shop.domain } });
-  if (!batch) return { ok: false, message: 'That import no longer exists' };
-  if (batch.undoneAt) return { ok: false, message: 'This import was already undone' };
-  if (now.getTime() - batch.createdAt.getTime() > IMPORT_UNDO_MS) {
+  if (batch && now.getTime() - batch.createdAt.getTime() > IMPORT_UNDO_MS) {
+    await forgetOldImports(prisma, shop.domain, now);
     return { ok: false, message: 'Imports can be undone for 24 hours; this one is older' };
   }
+  if (!batch) return { ok: false, message: 'That import no longer exists' };
+  if (batch.undoneAt) return { ok: false, message: 'This import was already undone' };
   const changes = readImportChanges(batch.changes);
   if (!changes) return { ok: false, message: 'This import was saved in a form that cannot be undone' };
 

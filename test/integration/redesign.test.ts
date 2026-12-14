@@ -455,6 +455,25 @@ describe('undo', () => {
     expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toMatchObject({ ok: false });
   });
 
+  it('deletes an import’s saved changes once it can no longer be undone', async () => {
+    await createGroup();
+    const old = await importCsv('email,group\nana.silva@fernhill.example,Staff', { fileName: 'old.csv' });
+    await prisma.importBatch.update({
+      where: { id: old.batchId ?? '' },
+      data: { createdAt: new Date(Date.now() - 25 * 3_600_000) },
+    });
+    expect(await undoImport(shop, admin, ACTOR, old.batchId ?? '')).toMatchObject({ ok: false });
+    expect(await prisma.importBatch.count({ where: { fileName: 'old.csv' } })).toBe(0);
+
+    const older = await importCsv('email,group\nben.okafor@fernhill.example,Staff', { fileName: 'older.csv' });
+    await prisma.importBatch.update({
+      where: { id: older.batchId ?? '' },
+      data: { createdAt: new Date(Date.now() - 25 * 3_600_000) },
+    });
+    await importCsv('email,group\ntom.becker@fernhill.example,Staff', { fileName: 'new.csv' });
+    expect((await prisma.importBatch.findMany()).map((batch) => batch.fileName)).toEqual(['new.csv']);
+  });
+
   it('leaves alone anyone changed since the import, and keeps later changes', async () => {
     await createGroup();
     await createGroup({ name: 'Managers', customerTag: 'managers', priority: '10', allowance: '1000.00' });
