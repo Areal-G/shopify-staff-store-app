@@ -1,6 +1,6 @@
 // Every Admin GraphQL operation the app sends, with typed wrappers. The `#graphql` documents are checked
 // against the Admin API schema by `npm run graphql-codegen`, which writes app/types/admin.generated.d.ts.
-// The fake Admin API (app/services/fake-admin) answers exactly these operations.
+// The in-memory Admin API (app/services/fake-admin) answers exactly these operations.
 
 import { decimalToMinor, minorToDecimal } from '../../shared/money';
 import type {

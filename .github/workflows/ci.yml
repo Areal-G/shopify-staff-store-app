@@ -47,7 +47,7 @@ jobs:
       - run: npm run test:function
 
   integration:
-    name: Integration tests (Postgres, fake Admin API, signed webhooks)
+    name: Integration tests (Postgres, in-memory Admin API, signed webhooks)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     services:

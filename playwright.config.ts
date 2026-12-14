@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// End-to-end tests and screenshots run against the app in demo mode: a production build, the fake Admin
+// End-to-end tests and screenshots run against the app in demo mode: a production build, the in-memory Admin
 // API and their own database on the local Postgres (the demo resets it, so never the development one).
 // Nothing talks to Shopify. The font comes from Shopify's CDN the first time and is then served from
 // e2e/.cache (see e2e/fixtures.ts), so later runs work offline.

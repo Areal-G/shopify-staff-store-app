@@ -27,8 +27,9 @@ with the app, and every change and every order lands in an audit log.
 
 ![The overview of the demo store: what needs attention, employees, spending by month, groups and recent activity](docs/img/overview.png)
 
-A made-up shop (Fernhill Supply Co., a café and kitchen supplier with staff and trade customers) and a fake of the
-Shopify Admin API live in the repository, so the whole app runs and is tested without a Shopify account. The real path
+Demo mode runs the app against a sample shop (Fernhill Supply Co., a café and kitchen supplier with staff and trade
+customers) with a built-in, in-memory version of the Admin API (same operations, same throttling and errors), so it can
+be tried and tested without a Shopify store. The real path
 is the official React Router app template, unchanged where it matters: `shopify app dev` works as soon as the app is
 linked to an app in the Dev Dashboard ([steps below](#install-on-a-real-store)).
 
@@ -55,7 +56,7 @@ npm run dev:demo              # http://localhost:3000
 ```
 
 `dev:demo` applies the migrations, seeds the demo shop and starts the app in demo mode: no Shopify login, the admin
-pages in a frame that stands in for the Shopify admin, and an in-memory fake of the Admin API (customers, collections,
+pages in a frame that stands in for the Shopify admin, and the in-memory Admin API (customers, collections,
 tags, metafields, the validation, store credit, rate limits). Settings has buttons to reset the demo data or start
 from an empty store.
 
@@ -232,7 +233,7 @@ The app asks for these scopes: `read_customers`, `write_customers` (tags, metafi
 ```sh
 npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (128)
 npm run test:function     # the compiled WebAssembly on cart fixtures, in Shopify's function runner (28)
-npm run test:integration  # Postgres + fake Admin API + signed webhooks (125)
+npm run test:integration  # Postgres + in-memory Admin API + signed webhooks (125)
 npm run test:e2e          # Playwright on demo mode, admin pages and theme blocks (10)
 npm run typecheck && npm run lint && npm run format:check
 ```
@@ -298,7 +299,7 @@ app/
   services/               groups, membership (which group), allowances and store credit, employees and
                           import, sync to Shopify, webhooks, privacy, audit; admin-client (retries) and
                           admin-operations (GraphQL)
-  services/fake-admin/    the fake Admin API and the demo shop
+  services/fake-admin/    the in-memory Admin API and the demo shop
   lib/                    pure helpers: time zones, allowance math, CSV, forms, the Function's config
   components/             shared UI (ui.tsx), demo frame, and one folder of cards per page
   styles/app.css          the design tokens and every class the pages use

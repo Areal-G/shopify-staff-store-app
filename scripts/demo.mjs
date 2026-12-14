@@ -1,4 +1,4 @@
-// Runs the app in demo mode: no Shopify account, a fake Admin API in memory and seeded demo data.
+// Runs the app in demo mode: no Shopify account, the in-memory Admin API and seeded demo data.
 //   node scripts/demo.mjs dev     -> development server with hot reload
 //   node scripts/demo.mjs start   -> the production build (run `npm run build` first)
 // Needs the local Postgres from docker-compose (or DATABASE_URL pointing at another database).

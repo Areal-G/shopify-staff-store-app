@@ -1,4 +1,4 @@
-// Helpers for integration tests that use the database. Each test starts from empty tables and a fresh fake
+// Helpers for integration tests that use the database. Each test starts from empty tables and a fresh in-memory
 // Shopify, with the shop row already created the way the app creates it on first open.
 import prisma from '../../app/db.server';
 import { ensureShop, demoAdminClient } from '../../app/services/context.server';
@@ -15,7 +15,7 @@ export async function resetDatabase(): Promise<void> {
 }
 
 /**
- * Empty tables, a new fake shop, and the shop row. Retries are fast so throttling tests stay quick.
+ * Empty tables, a new sample shop, and the shop row. Retries are fast so throttling tests stay quick.
  * The demo shop's customers come pre-tagged (staff, b2b-gold); tests start from a shop where nobody is
  * tagged yet unless they ask for the tags.
  */

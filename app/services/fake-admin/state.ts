@@ -1,4 +1,4 @@
-// The in-memory store behind the fake Admin API: one demo shop with collections, customers, a checkout
+// The store behind the in-memory Admin API: one demo shop with collections, customers, a checkout
 // validation and store credit accounts. Demo mode and the tests read and change it through GraphQL only,
 // exactly as the app talks to Shopify.
 

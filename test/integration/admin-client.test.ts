@@ -42,7 +42,7 @@ function setup(options: { bucket?: number; restoreRate?: number } & AdminClientO
 
 const ANA = 'gid://shopify/Customer/7001';
 
-describe('Admin GraphQL client against the fake Admin API', () => {
+describe('Admin GraphQL client against the in-memory Admin API', () => {
   it('finds products by title words, or by id for the products already in a preview cart', async () => {
     const { admin } = setup();
     expect((await searchProducts(admin, 'sampler')).map((product) => product.title)).toEqual([

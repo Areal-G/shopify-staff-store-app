@@ -75,7 +75,7 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
           <input aria-label="Search the store" placeholder="Search" />
           <kbd>Ctrl K</kbd>
         </label>
-        <span className="demo-badge" title="Fake store, local data">
+        <span className="demo-badge">
           <span className="hide-phone">Demo store</span>
           <span className="only-phone">Demo</span>
         </span>

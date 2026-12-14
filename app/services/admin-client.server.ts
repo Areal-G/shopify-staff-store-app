@@ -9,7 +9,7 @@
 // - Anything else (bad query, 4xx, GraphQL errors) fails at once with an AdminApiError.
 //
 // The transport is either the real `admin.graphql` from @shopify/shopify-app-react-router or the
-// in-process fake used by demo mode and the tests.
+// in-memory Admin API used by demo mode and the tests.
 
 export interface GraphqlError {
   message: string;

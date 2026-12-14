@@ -1,4 +1,4 @@
-// A fake of the Admin GraphQL API for demo mode and the tests. It answers the operations in
+// An in-memory Admin GraphQL API for demo mode and the tests. It answers the operations in
 // app/services/admin-operations.server.ts by name, keeps a cost bucket like Shopify's (requests that do
 // not fit get a THROTTLED error with the cost extension), and can be told to fail the next calls with an
 // HTTP 429, a 5xx or a dropped connection.
@@ -396,13 +396,13 @@ export class FakeAdminApi {
     this.state.calls.push(name);
 
     const fault = this.faults.shift();
-    if (fault === 'network') throw new TypeError('fetch failed (fake connection reset)');
+    if (fault === 'network') throw new TypeError('fetch failed (simulated connection reset)');
     if (fault === 'http-429') return { status: 429, retryAfterSeconds: 1 };
     if (fault === 'http-500') return { status: 500 };
 
     const handler = HANDLERS[name];
     if (!handler) {
-      return { status: 200, body: { errors: [{ message: `The fake Admin API has no handler for ${name}` }] } };
+      return { status: 200, body: { errors: [{ message: `The in-memory Admin API has no handler for ${name}` }] } };
     }
 
     this.refill();

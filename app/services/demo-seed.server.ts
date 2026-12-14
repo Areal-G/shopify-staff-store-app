@@ -1,5 +1,5 @@
-// Demo data for Fernhill Supply Co., the fake shop. It is written through the same services the admin
-// pages use (and the webhook handlers, for orders), so the database and the fake Shopify agree. Dates are
+// Demo data for Fernhill Supply Co., the sample shop. It is written through the same services the admin
+// pages use (and the webhook handlers, for orders), so the database and the in-memory Admin API agree. Dates are
 // placed inside the current quarter (Oct, Nov and Dec for the fourth), then the audit log is moved to the
 // times those things happened, so the overview and the history read like a store mid-quarter.
 
@@ -529,7 +529,7 @@ declare global {
   var demoSeeded: Promise<void> | undefined;
 }
 
-/** In demo mode the fake Shopify lives in memory, so each server start begins from fresh demo data. */
+/** In demo mode the Admin API lives in memory, so each server start begins from fresh demo data. */
 export function ensureDemoSeeded(): Promise<void> {
   globalThis.demoSeeded ??= seedDemoData('seeded').catch((error: unknown) => {
     globalThis.demoSeeded = undefined;

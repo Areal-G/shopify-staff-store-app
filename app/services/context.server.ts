@@ -71,7 +71,7 @@ export async function requireAdmin(request: Request): Promise<AppContext> {
 }
 
 /**
- * The Admin API for work that follows a webhook: the fake in demo mode, otherwise the offline session that
+ * The Admin API for work that follows a webhook: the in-memory one in demo mode, otherwise the offline session that
  * authenticate.webhook found (none after an uninstall, and then nothing is pushed to Shopify).
  */
 export function adminForWebhook(webhookAdmin: { graphql: Parameters<typeof shopifyTransport>[0] } | undefined) {

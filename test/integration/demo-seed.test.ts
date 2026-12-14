@@ -13,7 +13,7 @@ import { buildPreview } from '../../app/services/preview.server';
 import { attentionItems, groupUsage, periodInfo, spendingByMonth } from '../../app/services/overview.server';
 
 describe('demo data', () => {
-  it('seeds a consistent shop: database and fake Shopify agree, with the numbers on the boards', async () => {
+  it('seeds a consistent shop: database and Admin API agree, with the numbers on the boards', async () => {
     const now = new Date('2026-12-14T17:00:00Z');
     vi.setSystemTime(now);
     await resetDatabase();

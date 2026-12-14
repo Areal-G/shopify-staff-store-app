@@ -1,5 +1,5 @@
 // Demo mode runs the admin UI outside Shopify: no OAuth, no session token, and the Admin API is the
-// in-process fake from ./fake-admin. It exists for screenshots, the end-to-end tests and trying the app
+// in-memory Admin API from ./fake-admin. It exists for screenshots, the end-to-end tests and trying the app
 // without a Shopify store. Because it skips authentication, it refuses to start unless the app's URL
 // is a local address.
 
@@ -45,13 +45,13 @@ declare global {
   var demoAdminApi: FakeAdminApi | undefined;
 }
 
-/** One fake Shopify per process (kept on globalThis so development reloads keep its state). */
+/** One in-memory Admin API per process (kept on globalThis so development reloads keep its state). */
 export function demoAdminApi(): FakeAdminApi {
   globalThis.demoAdminApi ??= new FakeAdminApi();
   return globalThis.demoAdminApi;
 }
 
-/** Tests start each case from a fresh fake shop. */
+/** Tests start each case from a fresh sample shop. */
 export function resetDemoAdminApi(api?: FakeAdminApi): FakeAdminApi {
   globalThis.demoAdminApi = api ?? new FakeAdminApi();
   return globalThis.demoAdminApi;
