@@ -1,68 +1,163 @@
 import { randomUUID } from 'node:crypto';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
-import { data, Form, useActionData, useLoaderData, useNavigation } from 'react-router';
-import { dateTime, money, period, personName } from '../lib/format';
+import { data, Form, Link, useActionData, useLoaderData, useNavigation } from 'react-router';
+import { decimalToMinor } from '../../shared/money';
+import { periodLabel } from '../../shared/periods';
+import { Chip, Field, Icon, PageHeader, Segmented, Tile, type IconName } from '../components/ui';
+import { balanceTotal } from '../lib/allowance';
+import { actorLabel, date, money, moneyShort, personName, plural, shortDate, shortDateTime } from '../lib/format';
 import { parseEntryForm, type FieldErrors } from '../lib/forms';
+import { localDateAt } from '../lib/time-zones';
 import { showToast } from '../lib/toast';
 import {
   addManualEntry,
-  LEDGER_KIND_LABEL,
+  canUndo,
   needsSettling,
   resolveUnknownStoreCredit,
+  undoManualEntry,
 } from '../services/allowances.server';
-import { periodKeyLabel } from '../../shared/periods';
 import { requireAdmin } from '../services/context.server';
 import { getEmployee, removeAccess } from '../services/employees.server';
+
+const PERIOD_NAME = { MONTH: 'Month', QUARTER: 'Quarter', YEAR: 'Year', NEVER: 'Allowance' } as const;
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { shop, demo } = await requireAdmin(request);
   const found = await getEmployee(shop, params.id ?? '');
   if (!found) throw new Response('Employee not found', { status: 404 });
   const { employee, ledger, balance } = found;
-  const summary = balance?.summary;
+  const group = employee.group;
+  const summary = balance?.summary ?? null;
+  const currentKey = balance?.periodKey ?? null;
+  const undone = new Set(ledger.filter((entry) => entry.reversesId).map((entry) => entry.reversesId as string));
+  const cancelled = new Set(ledger.filter((entry) => entry.kind === 'REFUND').map((entry) => entry.orderId));
+  const now = new Date();
+
+  // This period's orders that still count, oldest first, for the split bar.
+  const orders = ledger
+    .filter((entry) => entry.kind === 'SPEND' && entry.periodKey === currentKey && !cancelled.has(entry.orderId))
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    .map((entry) => ({ id: entry.id, name: entry.orderName ?? '', cents: -entry.amountCents }));
+
+  const history = ledger.map((entry) => {
+    const who = actorLabel(entry.actor);
+    let icon: IconName = 'orders';
+    let tile: [string, string] = ['#f1f1f1', '#4a4a4a'];
+    let title: string;
+    let sub: string;
+    let tone: 'plus' | 'minus' | 'plain' = entry.amountCents >= 0 ? 'plus' : 'minus';
+    let kind: 'order' | 'topup' | 'other' = 'other';
+    switch (entry.kind) {
+      case 'SPEND':
+        kind = 'order';
+        title = entry.orderName ? `Order ${entry.orderName}` : 'Order';
+        sub = `Paid ${shortDate(entry.createdAt, shop.timezone)}${entry.itemCount ? ` · ${plural(entry.itemCount, 'item')}` : ''}`;
+        break;
+      case 'REFUND':
+        kind = 'order';
+        icon = 'undo';
+        title = entry.orderName ? `Order ${entry.orderName} cancelled` : 'Order cancelled';
+        sub = `${shortDate(entry.createdAt, shop.timezone)} · money back to the allowance`;
+        break;
+      case 'TOP_UP':
+        kind = 'topup';
+        icon = 'plus';
+        tile = ['#e6f4f1', '#0f766e'];
+        title = entry.note ? `Top-up: ${entry.note}` : 'Top-up';
+        sub = `${who} · ${shortDateTime(entry.createdAt, shop.timezone)}`;
+        break;
+      case 'ADJUSTMENT':
+        kind = 'topup';
+        icon = entry.amountCents >= 0 ? 'plus' : 'minus';
+        tile = entry.amountCents >= 0 ? ['#e6f4f1', '#0f766e'] : ['#fee9e8', '#8e1f0b'];
+        title = entry.note ?? (entry.amountCents >= 0 ? 'Added' : 'Taken back');
+        if (!entry.note && entry.amountCents < 0) title = 'Taken back';
+        sub = `${who} · ${shortDateTime(entry.createdAt, shop.timezone)}`;
+        break;
+      case 'CREDIT_ISSUED':
+        icon = 'gift';
+        tile = ['#fdeef6', '#9d174d'];
+        title = 'Store credit issued';
+        sub = `${who} · ${shortDateTime(entry.createdAt, shop.timezone)} · expires at the reset`;
+        tone = 'plain';
+        break;
+    }
+    return {
+      id: entry.id,
+      kind,
+      icon,
+      tile,
+      title,
+      sub,
+      tone,
+      amount: `${entry.amountCents > 0 && tone !== 'plain' ? '+' : entry.amountCents < 0 ? '−' : ''}${money(Math.abs(entry.amountCents), entry.currency)}`,
+      undo: canUndo(entry, undone, currentKey, entry.id),
+      undone: undone.has(entry.id),
+      storeCredit: entry.storeCreditStatus,
+      settle: needsSettling(entry, now),
+    };
+  });
+
   return {
     currency: shop.currency,
     demo,
+    lowBalanceEmail: shop.lowBalanceEmail,
     // A fresh key per page load: submitting the same form twice records one entry.
     idempotencyKey: randomUUID(),
     employee: {
       id: employee.id,
       name: personName(employee),
+      firstName: employee.firstName ?? personName(employee),
       email: employee.email,
-      customerId: employee.customerId,
       customerNumber: employee.customerId?.split('/').pop() ?? null,
       tags: employee.tags,
       status: employee.status,
-      group: employee.group && {
-        id: employee.group.id,
-        name: employee.group.name,
-        hasAllowance: employee.group.allowanceCents !== null,
-        storeCredit: employee.group.issueStoreCredit,
-      },
+      since: date(employee.joinedGroupAt ?? employee.createdAt, shop.timezone),
     },
-    balance: summary && {
-      period: employee.group ? period(balance.periodKey, employee.group.period) : balance.periodKey,
-      renews: dateTime(balance.window.end, shop.timezone),
-      allowance: summary.allowanceCents === null ? null : money(summary.allowanceCents, shop.currency),
-      topUps: money(summary.topUpsCents + summary.adjustmentsCents, shop.currency),
-      spent: money(summary.spentCents - summary.refundsCents, shop.currency),
-      remaining: summary.remainingCents === null ? null : money(summary.remainingCents, shop.currency),
-      overspent: summary.overspent,
+    group: group && {
+      id: group.id,
+      name: group.name,
+      tag: group.customerTag,
+      period: group.period,
+      allowanceCents: group.allowanceCents,
+      storeCredit: group.issueStoreCredit,
+      limits: [
+        group.maxQuantityPerProduct ? `${String(group.maxQuantityPerProduct)} per product` : null,
+        group.maxOrderValueCents ? `${moneyShort(group.maxOrderValueCents, shop.currency)} an order` : null,
+        group.maxOrdersPerPeriod ? plural(group.maxOrdersPerPeriod, 'order') + ' a period' : null,
+      ].filter((item): item is string => item !== null),
     },
-    ledger: ledger.map((entry) => ({
-      id: entry.id,
-      when: dateTime(entry.createdAt, shop.timezone),
-      kind: LEDGER_KIND_LABEL[entry.kind],
-      amount: money(entry.amountCents, entry.currency),
-      period: periodKeyLabel(entry.periodKey),
-      order: entry.orderName,
-      note: entry.note,
-      storeCredit: entry.storeCreditStatus,
-      settle: needsSettling(entry),
-    })),
+    balance:
+      summary && balance && group
+        ? {
+            label: periodLabel(balance.periodKey, group.period),
+            started: shortDate(balance.window.start, shop.timezone),
+            resets: group.period === 'NEVER' ? null : localDayText(localDateAt(balance.window.end, shop.timezone)),
+            resetsInDays:
+              group.period === 'NEVER'
+                ? null
+                : Math.max(0, Math.ceil((balance.window.end.getTime() - now.getTime()) / 86_400_000)),
+            allowanceCents: summary.allowanceCents,
+            topUpsCents: summary.topUpsCents + summary.adjustmentsCents,
+            spentCents: summary.spentCents - summary.refundsCents,
+            leftCents: summary.remainingCents,
+            totalCents: balanceTotal(summary),
+          }
+        : null,
+    orders,
+    history,
   };
 };
+
+function localDayText(day: { year: number; month: number; day: number }): string {
+  return new Date(Date.UTC(day.year, day.month - 1, day.day)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
 
 type Result = { errors: FieldErrors } | { toast: string; isError?: boolean };
 
@@ -71,18 +166,22 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const id = params.id ?? '';
   const form = await request.formData();
   const intent = form.get('intent');
+  const entryValue = form.get('entryId');
+  const entryId = typeof entryValue === 'string' ? entryValue : '';
 
   if (intent === 'remove-access') {
     await removeAccess(shop, admin, actor, id);
     return redirect(`/app/employees/${id}?toast=access-removed`);
   }
-
   if (intent === 'resolve') {
     const outcome = form.get('outcome') === 'ISSUED' ? 'ISSUED' : 'FAILED';
-    const value = form.get('entryId');
-    const entryId = typeof value === 'string' ? value : '';
     const done = await resolveUnknownStoreCredit(shop, admin, actor, entryId, outcome);
     return data<Result>({ toast: done ? 'Store credit entry updated' : 'That entry was already settled' });
+  }
+  if (intent === 'undo') {
+    const result = await undoManualEntry(shop, admin, actor, entryId);
+    if (!result.ok) return data<Result>({ toast: result.message, isError: true });
+    return data<Result>({ toast: result.duplicate ? 'Already undone' : 'Undone' });
   }
 
   const parsed = parseEntryForm(form, shop.currency);
@@ -93,203 +192,404 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     return data<Result>({
       toast:
         result.storeCredit === 'FAILED'
-          ? `Saved, but Shopify refused the store credit: ${result.message ?? ''}`
-          : 'Saved. Shopify did not confirm the store credit; check it below.',
+          ? `Saved, but the store refused the store credit: ${result.message ?? ''}`
+          : 'Saved. The store did not confirm the store credit; check it in the history.',
       isError: true,
     });
   }
   return data<Result>({ toast: result.duplicate ? 'Already saved' : 'Saved' });
 };
 
-const STORE_CREDIT_BADGE = {
-  ISSUED: <s-badge tone="success">Store credit sent</s-badge>,
-  PENDING: <s-badge tone="warning">Store credit pending</s-badge>,
-  UNKNOWN: <s-badge tone="warning">Check in Shopify</s-badge>,
-  FAILED: <s-badge tone="critical">Store credit failed</s-badge>,
+const CREDIT_CHIP = {
+  ISSUED: <Chip tone="ok">Store credit sent</Chip>,
+  PENDING: <Chip tone="warn">Store credit pending</Chip>,
+  UNKNOWN: <Chip tone="warn">Check in your store</Chip>,
+  FAILED: <Chip tone="bad">Store credit failed</Chip>,
 } as const;
 
+const SEGMENT_SHADES = [1, 0.75, 0.55, 0.4];
+
 export default function EmployeePage() {
-  const { employee, balance, ledger, currency, idempotencyKey, demo } = useLoaderData<typeof loader>();
+  const view = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const busy = useNavigation().state !== 'idle';
   const errors: FieldErrors = result && 'errors' in result ? result.errors : {};
+  const [filter, setFilter] = useState('all');
+  const [direction, setDirection] = useState<'TOP_UP' | 'REMOVE'>('TOP_UP');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const { employee, group, balance, currency } = view;
+
+  const [handled, setHandled] = useState(result);
+  if (result !== handled) {
+    setHandled(result);
+    if (result && 'toast' in result && !result.isError) {
+      setAmount('');
+      setNote('');
+    }
+  }
 
   useEffect(() => {
     if (result && 'toast' in result) showToast(result.toast, { isError: result.isError ?? false });
   }, [result]);
 
+  const active = employee.status === 'ACTIVE';
+  const cents = amount.trim() ? decimalToMinor(amount.replace(/[$,\s]/g, ''), currency) : null;
+  const signed = cents ? (direction === 'TOP_UP' ? cents : -cents) : 0;
+  const history = view.history.filter((item) =>
+    filter === 'orders' ? item.kind === 'order' : filter === 'topups' ? item.kind === 'topup' : true,
+  );
+  const total = balance?.totalCents ?? 0;
+  // Newest order first, in the darkest shade; older ones beyond four share one lighter segment.
+  const shown = view.orders.slice(-4).reverse();
+  const earlier = view.orders.slice(0, -4).reduce((sum, order) => sum + order.cents, 0);
+
   return (
-    <s-page heading={employee.name}>
-      <s-link slot="breadcrumb-actions" href="/app/employees">
-        Employees
-      </s-link>
-      <s-query-container>
-        <s-grid gridTemplateColumns="@container (inline-size <= 720px) 1fr, 2fr 1fr" gap="base">
-          <s-stack gap="base">
-            <s-section heading={balance ? `Allowance, ${balance.period}` : 'Allowance'}>
-              {!employee.group ? (
-                <s-paragraph>Not in a group, so no allowance or limits apply.</s-paragraph>
-              ) : !balance?.allowance ? (
-                <s-paragraph>{employee.group.name} has no spending cap. Orders are still recorded.</s-paragraph>
-              ) : (
-                <s-query-container>
-                  <s-grid gridTemplateColumns="@container (inline-size <= 480px) 1fr 1fr, 1fr 1fr 1fr 1fr" gap="base">
-                    <s-stack gap="small-500">
-                      <s-text color="subdued">Allowance</s-text>
-                      <s-text type="strong">{balance.allowance}</s-text>
-                    </s-stack>
-                    <s-stack gap="small-500">
-                      <s-text color="subdued">Top-ups and corrections</s-text>
-                      <s-text type="strong">{balance.topUps}</s-text>
-                    </s-stack>
-                    <s-stack gap="small-500">
-                      <s-text color="subdued">Spent</s-text>
-                      <s-text type="strong">{balance.spent}</s-text>
-                    </s-stack>
-                    <s-stack gap="small-500">
-                      <s-text color="subdued">Remaining</s-text>
-                      <s-text type="strong" tone={balance.overspent ? 'critical' : undefined}>
-                        {balance.remaining}
-                      </s-text>
-                    </s-stack>
-                  </s-grid>
-                </s-query-container>
-              )}
-              {balance?.allowance && (
-                <s-box paddingBlockStart="base">
-                  <s-text color="subdued">Renews {balance.renews}.</s-text>
-                </s-box>
-              )}
-            </s-section>
-
-            <s-section heading="History" padding="none">
-              {ledger.length === 0 ? (
-                <s-box padding="base">
-                  <s-paragraph color="subdued">No orders or top-ups yet.</s-paragraph>
-                </s-box>
-              ) : (
-                <s-table>
-                  <s-table-header-row>
-                    <s-table-header listSlot="primary">What</s-table-header>
-                    <s-table-header>When</s-table-header>
-                    <s-table-header>Period</s-table-header>
-                    <s-table-header format="currency">Amount</s-table-header>
-                  </s-table-header-row>
-                  <s-table-body>
-                    {ledger.map((entry) => (
-                      <s-table-row key={entry.id}>
-                        <s-table-cell>
-                          <s-stack gap="small-500">
-                            <s-text>
-                              {entry.kind}
-                              {entry.order ? ` ${entry.order}` : ''}
-                            </s-text>
-                            {entry.note && <s-text color="subdued">{entry.note}</s-text>}
-                            {entry.storeCredit && STORE_CREDIT_BADGE[entry.storeCredit]}
-                            {entry.settle && (
-                              <s-stack direction="inline" gap="small-200">
-                                {(['ISSUED', 'FAILED'] as const).map((outcome) => (
-                                  <Form method="post" key={outcome}>
-                                    <input type="hidden" name="intent" value="resolve" />
-                                    <input type="hidden" name="entryId" value={entry.id} />
-                                    <input type="hidden" name="outcome" value={outcome} />
-                                    <s-button type="submit" variant="tertiary">
-                                      {outcome === 'ISSUED' ? 'It is in Shopify' : 'It is not'}
-                                    </s-button>
-                                  </Form>
-                                ))}
-                              </s-stack>
-                            )}
-                          </s-stack>
-                        </s-table-cell>
-                        <s-table-cell>{entry.when}</s-table-cell>
-                        <s-table-cell>{entry.period}</s-table-cell>
-                        <s-table-cell>{entry.amount}</s-table-cell>
-                      </s-table-row>
-                    ))}
-                  </s-table-body>
-                </s-table>
-              )}
-            </s-section>
-          </s-stack>
-
-          <s-stack gap="base">
-            <s-section heading="Details">
-              <s-stack gap="small">
-                <s-text>{employee.email ?? 'No email'}</s-text>
-                <s-text>Group: {employee.group?.name ?? 'none'}</s-text>
-                <s-stack direction="inline" gap="small-200">
-                  {employee.tags.map((tag) => (
-                    <s-badge key={tag}>{tag}</s-badge>
-                  ))}
-                </s-stack>
-                {employee.customerNumber && demo ? (
-                  <s-text color="subdued">Shopify customer {employee.customerNumber} (in the fake shop)</s-text>
-                ) : employee.customerNumber ? (
-                  <s-link href={`shopify://admin/customers/${employee.customerNumber}`} target="_blank">
-                    Open the customer in Shopify
-                  </s-link>
-                ) : (
-                  <s-text color="subdued">
-                    No Shopify customer yet. They are linked when they create an account with this email.
-                  </s-text>
-                )}
-                {employee.status === 'ACTIVE' ? (
-                  <s-badge tone="success">Has access</s-badge>
-                ) : (
-                  <s-badge>No access</s-badge>
-                )}
-              </s-stack>
-            </s-section>
-
-            {employee.status === 'ACTIVE' && employee.group?.hasAllowance && (
-              <s-section heading="Top up or adjust">
-                <Form method="post" key={idempotencyKey}>
-                  <input type="hidden" name="intent" value="entry" />
-                  <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
-                  <s-stack gap="base">
-                    <s-select label="What to do" name="direction" value="TOP_UP" error={errors.direction}>
-                      <s-option value="TOP_UP">Top up</s-option>
-                      <s-option value="ADD">Correct: add</s-option>
-                      <s-option value="REMOVE">Correct: take away</s-option>
-                    </s-select>
-                    <s-text-field label={`Amount (${currency})`} name="amount" error={errors.amountCents} required />
-                    <s-text-field label="Note" name="note" error={errors.note} placeholder="Why, for the audit log" />
-                    {employee.group.storeCredit && (
-                      <s-paragraph color="subdued">The same amount is credited or debited as store credit.</s-paragraph>
-                    )}
-                    <s-button type="submit" variant="primary" loading={busy || undefined}>
-                      Save
-                    </s-button>
-                  </s-stack>
-                </Form>
-              </s-section>
+    <div className="page">
+      <PageHeader
+        back={{ to: '/app/employees', label: 'Employees' }}
+        title={employee.name}
+        subtitle={[employee.email, group ? `in ${group.name} since ${employee.since}` : 'not in a group']
+          .filter(Boolean)
+          .join(' · ')}
+        extra={
+          <>
+            {group ? <Chip>{group.name}</Chip> : null}
+            {!active ? (
+              <Chip>Removed</Chip>
+            ) : employee.customerNumber ? (
+              <Chip tone="ok">Has access</Chip>
+            ) : (
+              <Chip tone="bad">No store account</Chip>
             )}
+          </>
+        }
+        actions={
+          employee.customerNumber && !view.demo ? (
+            <a className="btn" href={`shopify://admin/customers/${employee.customerNumber}`} target="_top">
+              View customer
+            </a>
+          ) : employee.customerNumber ? (
+            <span className="btn" aria-disabled="true" title="Opens the customer in the store admin (not in the demo)">
+              View customer
+            </span>
+          ) : null
+        }
+      />
 
-            {employee.status === 'ACTIVE' && employee.group && (
-              <s-section heading="Offboarding">
-                <Form
-                  method="post"
-                  onSubmit={(event) => {
-                    if (!window.confirm(`Remove ${employee.name}'s access? Their history is kept.`))
-                      event.preventDefault();
-                  }}
+      <div className="cols">
+        <div className="col-main">
+          <section className="card pad">
+            {!group ? (
+              <p className="mut">Not in a group, so no allowance or limits apply.</p>
+            ) : !balance || balance.totalCents === null || balance.leftCents === null ? (
+              <>
+                <h2 className="h2">{group.name}</h2>
+                <p className="mut" style={{ marginTop: 6 }}>
+                  {group.name} has no spending cap. Orders are still recorded below.
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="spread" style={{ flexWrap: 'wrap' }}>
+                  <h2 className="h2">{group.period === 'NEVER' ? 'Allowance' : `Allowance · ${balance.label}`}</h2>
+                  {balance.resets ? (
+                    <span className="sm mut inline g4">
+                      <Icon name="clock" size={13} color="#616161" />
+                      Resets {balance.resets} · in {plural(balance.resetsInDays ?? 0, 'day')}
+                    </span>
+                  ) : (
+                    <span className="sm mut">Never resets</span>
+                  )}
+                </div>
+                <div className="inline g10" style={{ alignItems: 'baseline', margin: '12px 0' }}>
+                  <span className="big-figure num">
+                    {balance.leftCents < 0 ? money(-balance.leftCents, currency) : money(balance.leftCents, currency)}
+                  </span>
+                  <span className="mut" style={{ fontSize: 14 }}>
+                    {balance.leftCents < 0 ? 'over' : 'left'} of {money(balance.totalCents, currency)}
+                  </span>
+                  {balance.leftCents < 0 ? <Chip tone="bad">Over</Chip> : null}
+                  {balance.leftCents >= 0 && balance.leftCents <= balance.totalCents * 0.25 ? (
+                    <Chip tone="warn">Low</Chip>
+                  ) : null}
+                </div>
+                <div
+                  className="split-bar"
+                  role="img"
+                  aria-label={`${money(balance.spentCents, currency)} spent of ${money(total, currency)}`}
                 >
-                  <input type="hidden" name="intent" value="remove-access" />
-                  <s-stack gap="small">
-                    <s-paragraph>
-                      Takes the {employee.group.name} tag off the customer in Shopify. Their history stays here.
-                    </s-paragraph>
-                    <s-button type="submit" tone="critical">
-                      Remove access
-                    </s-button>
-                  </s-stack>
-                </Form>
-              </s-section>
+                  {shown.map((order, index) => (
+                    <div
+                      key={order.id}
+                      className={balance.leftCents !== null && balance.leftCents < 0 ? 'bad' : undefined}
+                      style={{
+                        width: `${String((order.cents / Math.max(total, balance.spentCents)) * 100)}%`,
+                        opacity: SEGMENT_SHADES[index % SEGMENT_SHADES.length],
+                      }}
+                    />
+                  ))}
+                  {earlier > 0 ? (
+                    <div
+                      style={{
+                        width: `${String((earlier / Math.max(total, balance.spentCents)) * 100)}%`,
+                        opacity: 0.3,
+                      }}
+                    />
+                  ) : null}
+                </div>
+                <div className="inline g16 sm" style={{ marginTop: 8 }}>
+                  {shown.map((order, index) => (
+                    <span key={order.id} className="inline g6">
+                      <span
+                        className="legend-dot"
+                        style={{ background: '#0f766e', opacity: SEGMENT_SHADES[index % SEGMENT_SHADES.length] }}
+                      />
+                      Order {order.name} {moneyShort(order.cents, currency)}
+                    </span>
+                  ))}
+                  {earlier > 0 ? (
+                    <span className="inline g6">
+                      <span className="legend-dot" style={{ background: '#0f766e', opacity: 0.3 }} />
+                      Earlier orders {moneyShort(earlier, currency)}
+                    </span>
+                  ) : null}
+                  <span className="inline g6">
+                    <span
+                      className="legend-dot"
+                      style={{ background: '#ebebeb', boxShadow: 'inset 0 0 0 1px #d4d4d4' }}
+                    />
+                    Left {moneyShort(Math.max(0, balance.leftCents), currency)}
+                  </span>
+                </div>
+                <div className="figures-4">
+                  <div>
+                    <div className="sm mut">{group.name} allowance</div>
+                    <div className="num strong" style={{ fontSize: 15, marginTop: 2 }}>
+                      {money(balance.allowanceCents ?? 0, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="sm mut">Top-ups</div>
+                    <div
+                      className="num strong"
+                      style={{ fontSize: 15, marginTop: 2, color: balance.topUpsCents ? '#0b5a4e' : undefined }}
+                    >
+                      {balance.topUpsCents > 0 ? '+' : balance.topUpsCents < 0 ? '−' : ''}
+                      {money(Math.abs(balance.topUpsCents), currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="sm mut">Spent</div>
+                    <div className="num strong" style={{ fontSize: 15, marginTop: 2 }}>
+                      {money(balance.spentCents, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="sm mut">Limits</div>
+                    <div className="inline g4" style={{ marginTop: 4 }}>
+                      {group.limits.length ? (
+                        group.limits.map((limit) => <Chip key={limit}>{limit}</Chip>)
+                      ) : (
+                        <span className="mut sm">None</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </>
             )}
-          </s-stack>
-        </s-grid>
-      </s-query-container>
-    </s-page>
+          </section>
+
+          <section className="card clip">
+            <div className="card-head" style={{ paddingBottom: 14 }}>
+              <h2 className="h2">History</h2>
+              <Segmented
+                name="history"
+                label="Show"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'orders', label: 'Orders' },
+                  { value: 'topups', label: 'Top-ups' },
+                ]}
+              />
+            </div>
+            {history.length === 0 ? <div className="row mut">Nothing here yet.</div> : null}
+            {history.map((item) => (
+              <div key={item.id} className="row">
+                <Tile icon={item.icon} background={item.tile[0]} color={item.tile[1]} size={32} />
+                <div className="grow">
+                  <div style={{ fontWeight: 600, textDecoration: item.undone ? 'line-through' : undefined }}>
+                    {item.title}
+                  </div>
+                  <div className="sm mut">{item.sub}</div>
+                  {item.storeCredit ? <div style={{ marginTop: 4 }}>{CREDIT_CHIP[item.storeCredit]}</div> : null}
+                  {item.settle ? (
+                    <div className="inline g6" style={{ marginTop: 6 }}>
+                      <span className="sm">Is this store credit on the customer in your store?</span>
+                      {(['ISSUED', 'FAILED'] as const).map((outcome) => (
+                        <Form method="post" key={outcome}>
+                          <input type="hidden" name="intent" value="resolve" />
+                          <input type="hidden" name="entryId" value={item.id} />
+                          <input type="hidden" name="outcome" value={outcome} />
+                          <button type="submit" className="btn xs">
+                            {outcome === 'ISSUED' ? 'Yes, it is there' : 'No, it is not'}
+                          </button>
+                        </Form>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+                {item.undo ? (
+                  <Form method="post">
+                    <input type="hidden" name="intent" value="undo" />
+                    <input type="hidden" name="entryId" value={item.id} />
+                    <button type="submit" className="btn g xs" disabled={busy}>
+                      <Icon name="undo" size={13} />
+                      Undo
+                    </button>
+                  </Form>
+                ) : null}
+                <span
+                  className="num"
+                  style={{ fontWeight: 650, color: item.tone === 'plus' ? '#0b5a4e' : '#1a1a1a', whiteSpace: 'nowrap' }}
+                >
+                  {item.amount}
+                </span>
+              </div>
+            ))}
+            {balance && group && group.allowanceCents !== null ? (
+              <div className="row">
+                <Tile icon="wallet" background="#eef0ff" color="#4338ca" size={32} />
+                <div className="grow">
+                  <div style={{ fontWeight: 600 }}>{PERIOD_NAME[group.period]} started</div>
+                  <div className="sm mut">
+                    {balance.started} · {group.name} allowance
+                  </div>
+                </div>
+                <span className="num" style={{ fontWeight: 650 }}>
+                  {money(group.allowanceCents, currency)}
+                </span>
+              </div>
+            ) : null}
+          </section>
+        </div>
+
+        <aside className="col-side">
+          {active && group && balance && balance.totalCents !== null && balance.leftCents !== null ? (
+            <Form method="post" className="card pad stack g12" key={view.idempotencyKey}>
+              <h2 className="h2">Adjust balance</h2>
+              <input type="hidden" name="idempotencyKey" value={view.idempotencyKey} />
+              <Segmented
+                name="direction"
+                label="Top up or take back"
+                value={direction}
+                onChange={(value) => {
+                  setDirection(value === 'REMOVE' ? 'REMOVE' : 'TOP_UP');
+                }}
+                options={[
+                  { value: 'TOP_UP', label: 'Top up' },
+                  { value: 'REMOVE', label: 'Take back' },
+                ]}
+              />
+              <Field
+                label="Amount"
+                name="amount"
+                prefix="$"
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => {
+                  setAmount(event.currentTarget.value);
+                }}
+                error={errors.amountCents}
+              />
+              <Field
+                label="Reason"
+                name="note"
+                value={note}
+                onChange={(event) => {
+                  setNote(event.currentTarget.value);
+                }}
+                error={errors.note}
+                hint={`Saved in the audit log. ${employee.firstName} doesn't see it.`}
+              />
+              {cents ? (
+                <div className="box sm">
+                  New balance: <strong className="num">{money(balance.leftCents + signed, currency)}</strong> left of{' '}
+                  {money(balance.totalCents + signed, currency)}
+                </div>
+              ) : null}
+              {group.storeCredit ? (
+                <p className="hint">{group.name} pays with store credit, so the same amount moves on the customer.</p>
+              ) : null}
+              <button type="submit" className="btn p block" disabled={busy || !cents}>
+                {direction === 'TOP_UP' ? 'Add' : 'Take back'} {cents ? money(cents, currency) : ''}
+              </button>
+            </Form>
+          ) : null}
+
+          <section className="card pad stack g10">
+            <h2 className="h2">Store account</h2>
+            {employee.customerNumber ? (
+              group && employee.tags.includes(group.tag) ? (
+                <div className="inline g8 sm">
+                  <Icon name="checkc" size={16} color="#1a7f4f" />
+                  <span>
+                    Tag <strong>{group.tag}</strong> is on their customer
+                  </span>
+                </div>
+              ) : (
+                <div className="inline g8 sm">
+                  <Icon name="info" size={16} color="#616161" />
+                  <span>No group tag on their customer</span>
+                </div>
+              )
+            ) : (
+              <div className="inline g8 sm" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+                <Icon name="alert" size={16} color="#8e1f0b" />
+                <span>
+                  No store account yet, so checkout can&apos;t see their group. They are linked when they sign up with
+                  this email.
+                </span>
+              </div>
+            )}
+            <div className="inline g8 sm">
+              <Icon name="mail" size={16} color="#616161" />
+              Low-balance email: {view.lowBalanceEmail ? 'on' : 'off'}{' '}
+              <Link to="/app/settings#emails" className="sm">
+                Change
+              </Link>
+            </div>
+          </section>
+
+          {active && group ? (
+            <section className="card pad stack g10">
+              <h2 className="h2">Leaving the company?</h2>
+              <p className="sm mut">
+                Removing access takes the {group.tag} tag off. Their history stays here for your records.
+              </p>
+              <Form
+                method="post"
+                onSubmit={(event) => {
+                  if (
+                    !window.confirm(`Remove ${employee.name}'s access? The ${group.tag} tag comes off their customer.`)
+                  )
+                    event.preventDefault();
+                }}
+              >
+                <button type="submit" name="intent" value="remove-access" className="btn d">
+                  Remove access
+                </button>
+              </Form>
+            </section>
+          ) : !active ? (
+            <section className="card pad note-info">
+              <p className="sm">Access removed. Their history stays here; add them again with an import.</p>
+            </section>
+          ) : null}
+        </aside>
+      </div>
+    </div>
   );
 }
