@@ -102,8 +102,9 @@ export default function ImportEmployees() {
         >
           <s-stack gap="small">
             <s-paragraph>
-              {result.outcome.customersLinked} linked to existing Shopify customers, {result.outcome.customersCreated}{' '}
-              Shopify customers created, {result.outcome.withoutCustomer} waiting for an account.
+              {result.outcome.customersLinked} linked to existing Shopify customers,{' '}
+              {plural(result.outcome.customersCreated, 'Shopify customer')} created, {result.outcome.withoutCustomer}{' '}
+              waiting for an account.
             </s-paragraph>
             {result.outcome.failed.length > 0 && (
               <s-unordered-list>

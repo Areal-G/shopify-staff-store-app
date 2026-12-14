@@ -7,6 +7,7 @@ import { AdminApiError, type AdminClient } from './admin-client.server';
 import { addTags, createCustomer, fetchCustomer, findCustomerByEmail, removeTags } from './admin-operations.server';
 import { balanceFor, balancesFor, pushSnapshotsQuietly } from './allowances.server';
 import { audit } from './audit.server';
+import { plural } from '../lib/format';
 
 export const EMPLOYEE_PAGE_SIZE = 25;
 
@@ -141,12 +142,17 @@ export async function importEmployees(
         }
       }
 
-      // 2. Give the customer the group's tag, and take the old group's tag away when they move.
+      // 2. Give the customer the group's tag.
       if (customerId) {
         if (!customerTags.includes(group.customerTag)) await addTags(admin, customerId, [group.customerTag]);
-        const oldTag = existing?.group && existing.group.id !== group.id ? existing.group.customerTag : null;
-        if (oldTag && customerTags.includes(oldTag)) await removeTags(admin, customerId, [oldTag]);
-        customerTags = [...new Set([...customerTags.filter((tag) => tag !== oldTag), group.customerTag])];
+        // The file says which group the person is in: other groups' tags come off, or a group with a lower
+        // priority number would keep them. Tags that are not group tags are left alone.
+        const otherGroupTags = new Set(
+          [...groups.values()].filter((other) => other.id !== group.id).map((other) => other.customerTag),
+        );
+        const stale = customerTags.filter((tag) => otherGroupTags.has(tag.toLowerCase()));
+        if (stale.length) await removeTags(admin, customerId, stale);
+        customerTags = [...new Set([...customerTags.filter((tag) => !stale.includes(tag)), group.customerTag])];
       } else {
         outcome.withoutCustomer++;
       }
@@ -198,8 +204,8 @@ export async function importEmployees(
     action: 'employees.imported',
     subjectType: 'employee',
     summary:
-      `Imported ${rows.length} row${rows.length === 1 ? '' : 's'}: ${outcome.created} new, ${outcome.updated} updated` +
-      (outcome.customersCreated ? `, ${outcome.customersCreated} Shopify customers created` : '') +
+      `Imported ${plural(rows.length, 'row')}: ${String(outcome.created)} new, ${String(outcome.updated)} updated` +
+      (outcome.customersCreated ? `, ${plural(outcome.customersCreated, 'Shopify customer')} created` : '') +
       (outcome.failed.length ? `, ${outcome.failed.length} failed` : ''),
     detail: { ...outcome, failed: outcome.failed.map(({ line, message }) => ({ line, message })) },
   });
