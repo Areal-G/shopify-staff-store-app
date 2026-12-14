@@ -14,6 +14,9 @@ const { default: prisma, demoDatabase } = await import('../../app/db.server');
 const { publicDemoGate, publicDemoMiddleware, PUBLIC_DEMO_RESET_AFTER_MS } =
   await import('../../app/services/public-demo.server');
 const { DEMO_SHOP_DOMAIN } = await import('../../app/services/demo.server');
+const { PUBLIC_DEMO_LIMITS, publicDemoCreateLimit, publicDemoImportLimit } =
+  await import('../../app/services/demo-limits.server');
+const { OutboundRequestBlocked } = await import('../../app/services/outbound-guard.server');
 
 /** Rows per table, to compare the data with a fresh seed. */
 async function counts() {
@@ -107,4 +110,56 @@ describe('the public demo (DEMO_PUBLIC=true)', () => {
     expect(insideDuringRequest).toBe(1);
     expect(gate.inside).toBe(0);
   });
+
+  it('sends headers for a public site on every response, a redirect too, and allows no frame', async () => {
+    const url = new URL('http://demo.example.test/');
+    const args = { request: new Request(url), url, pattern: '/', context: new RouterContextProvider(), params: {} };
+    for (const made of [() => new Response('page'), () => Response.redirect('http://demo.example.test/app', 302)]) {
+      const response = (await publicDemoMiddleware(args, () => Promise.resolve(made()))) as Response;
+      expect(response.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
+      expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    }
+  });
+
+  it('makes no request outside the app', async () => {
+    await expect(fetch('https://fernhill-supply.myshopify.com/admin/oauth/access_token')).rejects.toThrow(
+      OutboundRequestBlocked,
+    );
+  });
+
+  it('caps groups, rules, employees and import rows, so one visitor cannot fill the memory', async () => {
+    expect(await publicDemoCreateLimit('group', DEMO_SHOP_DOMAIN)).toBeNull();
+    await prisma.group.createMany({
+      data: Array.from({ length: PUBLIC_DEMO_LIMITS.groups - fresh.groups }, (_, i) => ({
+        shopDomain: DEMO_SHOP_DOMAIN,
+        name: `Team ${String(i)}`,
+        customerTag: `team-${String(i)}`,
+      })),
+    });
+    expect(await publicDemoCreateLimit('group', DEMO_SHOP_DOMAIN)).toBe(
+      'The demo keeps at most 20 groups. Delete one first, or reset the demo data in Settings.',
+    );
+    expect(await publicDemoCreateLimit('rule', DEMO_SHOP_DOMAIN)).toBeNull();
+
+    const people = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({ email: `person${String(i)}@mail.example` }));
+    expect(await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 200, people(200))).toBeNull();
+    expect(await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 201, people(201))).toBe(
+      'The demo imports at most 200 rows at a time; this file has 201.',
+    );
+    await prisma.employee.createMany({
+      data: people(PUBLIC_DEMO_LIMITS.employees - fresh.employees - 1).map((person) => ({
+        shopDomain: DEMO_SHOP_DOMAIN,
+        ...person,
+      })),
+    });
+    // One more new person fits; two do not, but people already in the store do not count again.
+    expect(await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 1, [{ email: 'new@mail.example' }])).toBeNull();
+    expect(await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 2, people(2))).toBeNull();
+    expect(
+      await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 2, [{ email: 'a@mail.example' }, { email: 'b@mail.example' }]),
+    ).toMatch(/^The demo keeps at most 500 employees and has 499\./);
+    await publicDemoGate().reset();
+  }, 60_000);
 });

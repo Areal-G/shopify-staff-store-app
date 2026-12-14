@@ -9,6 +9,7 @@ import { Icon, PageHeader } from '../components/ui';
 import type { FieldErrors } from '../lib/forms';
 import { showToast } from '../lib/toast';
 import { requireAdmin } from '../services/context.server';
+import { isPublicDemo } from '../services/demo-mode.server';
 import { runSettingsAction, settingsView, type SettingsView } from '../services/settings-page.server';
 
 const FORM_ID = 'settings-form';
@@ -27,7 +28,7 @@ function savedValuesKey(view: SettingsView): string {
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop, admin, demo } = await requireAdmin(request);
-  return settingsView(shop, admin, demo);
+  return { ...(await settingsView(shop, admin, demo)), resetsHourly: isPublicDemo() };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -110,7 +111,7 @@ export default function Settings() {
 
       <YourDataCard />
       <PrivacyRequestsCard requests={view.requests} />
-      {view.demo ? <DemoDataCard /> : null}
+      {view.demo ? <DemoDataCard hourly={view.resetsHourly} /> : null}
     </div>
   );
 }

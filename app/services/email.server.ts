@@ -1,7 +1,8 @@
 // Emails to staff. Every email is written to the outbox table (EmailMessage) and logged in the audit log;
 // a sender then delivers what is queued. The app ships without an email provider (no paid service), so the
 // default sender leaves emails queued and says so. To send for real, implement EmailSender with your
-// provider and register it with setEmailSender at startup.
+// provider and register it with setEmailSender at startup. Demo mode never sends, sender or not: its
+// people are sample people.
 
 import type { EmailKind, Employee, Shop } from '@prisma/client';
 import { isUniqueViolation } from './unique-violation.server';
@@ -84,9 +85,9 @@ export async function queueEmail(
   return true;
 }
 
-/** Sends one queued email with the configured sender. Without a sender it stays queued. */
+/** Sends one queued email with the configured sender. Without a sender, or in demo mode, it stays queued. */
 export async function deliver(id: string): Promise<void> {
-  if (!sender) return;
+  if (!sender || isDemoMode()) return;
   const message = await prisma.emailMessage.findUnique({ where: { id } });
   if (!message || message.status !== 'QUEUED') return;
   try {

@@ -9,6 +9,7 @@ import { readFormWithin } from '../lib/request-body';
 import { showToast } from '../lib/toast';
 import prisma from '../db.server';
 import { requireAdmin } from '../services/context.server';
+import { publicDemoImportLimit } from '../services/demo-limits.server';
 import {
   IMPORT_UNDO_MS,
   importEmployees,
@@ -162,6 +163,8 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       { status: 400 },
     );
   }
+  const demoLimit = await publicDemoImportLimit(shop.domain, result.lines.length, result.rows);
+  if (demoLimit) return data<Result>({ step: 'error', message: demoLimit }, { status: 400 });
 
   if (intent === 'import') {
     if (result.rows.length === 0) {

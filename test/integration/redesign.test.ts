@@ -10,7 +10,7 @@ import { DEFAULT_MESSAGES, MESSAGE_KEYS } from '../../shared/messages';
 import { AdminApiError, type AdminClient } from '../../app/services/admin-client.server';
 import { addManualEntry, balanceFor, canUndo, undoManualEntry } from '../../app/services/allowances.server';
 import { auditEventsForExport, listAuditEvents } from '../../app/services/audit.server';
-import { queueEmail } from '../../app/services/email.server';
+import { queueEmail, setEmailSender } from '../../app/services/email.server';
 import { importEmployees, undoImport } from '../../app/services/employees.server';
 import { handleCustomerRedact } from '../../app/services/privacy.server';
 import type { MemoryAdminApi } from '../../app/services/memory-admin';
@@ -587,6 +587,30 @@ describe('emails', () => {
     ]);
     expect(await prisma.auditEvent.findFirst({ where: { action: 'email.queued' } })).toMatchObject({
       summary: 'Email queued (not sent in demo): low-balance email to Ana Silva',
+    });
+  });
+
+  it('never hands an email to a sender in demo mode, even when one is set up', async () => {
+    const sent: string[] = [];
+    setEmailSender({
+      name: 'Test sender',
+      send: (email) => {
+        sent.push(email.to);
+        return Promise.resolve();
+      },
+    });
+    try {
+      await createGroup();
+      await importCsv('email,group\nana.silva@fernhill.example,Staff');
+      const ana = await prisma.employee.findFirstOrThrow({ where: { customerId: ANA } });
+      expect(await queueEmail(shop, ana, 'WELCOME', 'welcome:1', { subject: 'Hi', body: 'Hello' })).toBe(true);
+    } finally {
+      setEmailSender(null);
+    }
+    expect(sent).toEqual([]);
+    expect(await prisma.emailMessage.findMany()).toMatchObject([{ status: 'QUEUED', sentAt: null }]);
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'email.queued' } })).toMatchObject({
+      summary: 'Email queued (not sent in demo): welcome email to Ana Silva',
     });
   });
 

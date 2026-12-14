@@ -9,6 +9,7 @@ import type { FieldErrors, GroupInput, RuleInput } from '../lib/forms';
 import type { AdminClient } from './admin-client.server';
 import { pushSnapshotsQuietly } from './allowances.server';
 import { audit } from './audit.server';
+import { publicDemoCreateLimit } from './demo-limits.server';
 import { bumpConfigVersion, currentFunctionConfig, pushFunctionConfigQuietly } from './sync.server';
 import { ConfigTooLargeError } from '../lib/function-config-builder';
 import { periodWindowAt } from '../lib/time-zones';
@@ -114,6 +115,8 @@ export async function saveGroup(
   id: string | null,
   input: GroupInput,
 ): Promise<SaveResult<Group>> {
+  const limit = id ? null : await publicDemoCreateLimit('group', shop.domain);
+  if (limit) return { ok: false, errors: { form: limit } };
   let group: Group;
   let moved: string[] = [];
   // Set inside the transaction callback, which TypeScript does not follow.
@@ -318,6 +321,8 @@ export async function saveRule(
   const summaryOf = (name: string) =>
     `${name} only for ${input.anyGroup ? 'anyone in a group' : input.allowedTags.join(', ')}` +
     (input.maxPerOrder ? `, up to ${String(input.maxPerOrder)} per order` : '');
+  const limit = id ? null : await publicDemoCreateLimit('rule', shop.domain);
+  if (limit) return { ok: false, errors: { form: limit } };
   let ruleId: string;
   try {
     ruleId = await prisma.$transaction(async (tx) => {

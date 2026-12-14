@@ -63,12 +63,16 @@ export function PrivacyRequestsCard({ requests }: { requests: SettingsView['requ
 }
 
 /** Demo mode only: start again from the demo data, or from an empty store. */
-export function DemoDataCard() {
+export function DemoDataCard({ hourly = false }: { hourly?: boolean }) {
   return (
     <Card clip>
       <SettingRow
         title={<h2 className="h2">Demo data</h2>}
-        hint="The demo store starts from the same data each time the server starts."
+        hint={
+          hourly
+            ? 'The demo store starts again from the same data every hour, so changes made here last up to an hour.'
+            : 'The demo store starts from the same data each time the server starts.'
+        }
       >
         <Form method="post" action="/app/demo/reset">
           <input type="hidden" name="mode" value="seeded" />
