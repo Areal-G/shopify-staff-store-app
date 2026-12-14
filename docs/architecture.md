@@ -4,7 +4,9 @@
 
 | Piece               | Where                                     | What it does                                                                                                                                 |
 | ------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin pages         | `app/routes/app.*.tsx`                    | Polaris web components inside the Shopify admin (App Bridge), or inside the demo frame                                                       |
+| Admin pages         | `app/routes/app.*.tsx`                    | Thin routes: a page service loads the data, components in `app/components/` draw it with the tokens in `app/styles/app.css`; App Bridge nav  |
+| App proxy routes    | `app/routes/proxy.*.tsx`                  | Answer the theme blocks for the signed-in customer: allowance, bag check, whether a product is theirs to buy                                 |
+| Theme blocks        | `extensions/staff-store-theme/`           | Account, cart and embed blocks with one shared script; they read the app proxy and render with plain DOM text                                |
 | Services            | `app/services/*.server.ts`                | Everything that changes data: groups and rules, employees and import, allowances and store credit, sync to Shopify, webhooks, privacy, audit |
 | Admin client        | `app/services/admin-client.server.ts`     | Wraps `admin.graphql`: retries, throttling, typed results, user errors as exceptions                                                         |
 | Admin operations    | `app/services/admin-operations.server.ts` | Every GraphQL document the app sends, checked against the 2026-10 schema by codegen (`app/types/`)                                           |

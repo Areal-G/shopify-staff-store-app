@@ -5,20 +5,27 @@ An embedded Shopify app for running a private store on top of a normal Shopify s
 per month, quarter or year, and how big an order can be. Shopify enforces it at checkout through a Function that ships
 with the app, and every change and every order lands in an audit log.
 
-- **Access by customer tag.** "Staff Uniforms only for customers tagged `staff` or `managers`". A shopper without the
-  tag sees a message naming the product, written by the store if it likes ("Coffee beans 5 kg is sold to trade
-  accounts only."), and cannot check out with it.
-- **Allowances per group.** $500 per employee per quarter, renewing at midnight in the shop's time zone. Orders use it
-  up (from the `orders/create` webhook), cancellations give it back, top-ups and corrections are one form away.
-  Optionally issued as Shopify store credit that expires when the period ends.
-- **Order limits.** At most 3 of a product per order, at most $300 per order, per group.
-- **Employees from a CSV file.** Checked line by line before anything is saved, then linked to existing Shopify
-  customers (or new ones are created) and tagged. Tagging a customer in the Shopify admin works too, and customers who
-  already carry a group's tag are found when the group is created.
+- **Access by customer tag.** "Only Staff and Managers can buy from Staff Uniforms", written and read as a sentence.
+  A shopper without the tag sees a message naming the product, in the store's own words if it likes, and cannot check
+  out with it. A rule can also hide _Add to cart_ on the product page, or allow at most a number of items per order.
+- **Allowances per group.** $500 per employee per quarter, renewing at midnight in the shop's time zone, or a month, a
+  year, or never. Quarters can start in January, February or March. Orders use it up (from the `orders/create`
+  webhook), cancellations give it back, refunds too if the store wants. Top-ups and corrections are one form away and
+  can be undone. Optionally issued as Shopify store credit that expires when the period ends.
+- **Order limits.** At most 3 of a product per order, at most $300 per order, at most 2 orders a quarter, per group.
+- **Checkout does what you choose.** _Block_ stops a cart that breaks a rule, _Warn only_ lets it through and logs it
+  (a trial week before blocking), _Off_ keeps the rules without checking them.
+- **Employees from a CSV file.** Upload, check, done: every row is checked before anything is saved, a row with a
+  problem is fixed in place, existing Shopify customers are linked (or new ones created) and tagged, and the whole
+  import can be undone for 24 hours. Tagging a customer in the Shopify admin works too.
 - **An audit trail.** Who changed which group or rule, which order used how much of whose allowance, which tags changed
-  in Shopify. Privacy requests are handled and recorded.
+  in Shopify, which emails went out. Filter by day, person or kind, export it as CSV, undo a top-up from it. Privacy
+  requests are handled and recorded, and Settings exports all the data as a ZIP of CSV files.
+- **Blocks for the shop's theme.** "My staff allowance" on the customer account page (balance, perks, history), "Paid
+  from your allowance" in the cart, and an embed that hides _Add to cart_ from shoppers outside the group and shows a
+  "$177 to spend" pill to staff. [More below](#theme-blocks).
 
-![The overview of the demo store: employees, groups, spending this period and recent activity](docs/img/overview.png)
+![The overview of the demo store: what needs attention, employees, spending by month, groups and recent activity](docs/img/overview.png)
 
 A made-up shop (Fernhill Supply Co., a café and kitchen supplier with staff and trade customers) and a fake of the
 Shopify Admin API live in the repository, so the whole app runs and is tested without a Shopify account. The real path
@@ -50,26 +57,67 @@ npm run dev:demo              # http://localhost:3000
 `dev:demo` applies the migrations, seeds the demo shop and starts the app in demo mode: no Shopify login, the admin
 pages in a frame that stands in for the Shopify admin, and an in-memory fake of the Admin API (customers, collections,
 tags, metafields, the validation, store credit, rate limits). Settings has buttons to reset the demo data or start
-from an empty shop.
+from an empty store.
 
 Try:
 
-1. **Checkout preview**: press _Check this cart_. Farah (Staff) has 4 chef jackets, a trade-only pack and a $330 cart,
-   and gets the three messages a real checkout would show. Pick Marco (Trade gold) and see what changes.
-2. **Groups → Add group**, then **Access rules → Add rule**, then **Import employees** with a CSV (there is a template
-   to download). Everything shows up in the **Audit log**.
-3. An employee's page: top up their allowance, see their orders, take their access away.
+1. **Checkout preview** opens on Priya Shah (Staff) with 4 chef jackets, a trade-only pack and a $330 cart: three
+   problems, each with its fix, and the messages she would see at checkout. Press a fix, change a quantity, or
+   _Change shopper_ to Marco (Trade gold) and see what changes. The cart is kept in the address, so _Copy link_ shares
+   it.
+2. **Overview → Needs your attention**: follow a row to the employees it is about.
+3. **Groups → Add group**, then **Access rules → Add rule**, then **Import employees** with a CSV (there is a template
+   to download). Everything shows up in the **Audit log**, where a top-up can be undone.
+4. **An employee's page**: top up their allowance, undo it, see their orders, take their access away.
+5. **Settings**: switch checkout to _Warn only_ or _Off_, change the quarter's first month, edit the checkout
+   messages, or export all the data. _Start with an empty store_ shows the setup guide.
+
+**Emails.** Welcome and low-balance emails are written to an outbox table and appear in the audit log as "Email queued
+(not sent in demo)". The app ships without an email provider; `setEmailSender` in `app/services/email.server.ts` plugs
+one in, and from then on queued emails are sent and the log says so.
 
 Demo mode refuses to start unless `SHOPIFY_APP_URL` is a localhost address, because it turns authentication off.
 
 ## What it looks like
 
-|                                                                                        |                                                                                        |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| ![Groups with allowance, store credit badge and limits](docs/img/groups.png)           | ![Editing the Staff group](docs/img/group-edit.png)                                    |
-| ![Access rules: collections and the tags that may buy them](docs/img/access-rules.png) | ![Employees with this period's spend and remaining allowance](docs/img/employees.png)  |
-| ![An employee: allowance, history, top-up form, offboarding](docs/img/employee.png)    | ![CSV import preview with a problem on line 6](docs/img/import-preview.png)            |
-| ![Checkout preview: the messages a shopper would see](docs/img/checkout-preview.png)   | ![Audit log with changes from staff and from Shopify webhooks](docs/img/audit-log.png) |
+|                                                                                           |                                                                                                          |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| ![The setup guide of a new store, three of five steps done](docs/img/setup-guide.png)     | ![Groups with allowance, limits and how much of it is used](docs/img/groups.png)                         |
+| ![Editing the Staff group](docs/img/group-edit.png)                                       | ![Access rules as sentences with on and off switches](docs/img/access-rules.png)                         |
+| ![Employees with this period's spend and remaining allowance](docs/img/employees.png)     | ![An employee: allowance by order, history, top-up form](docs/img/employee.png)                          |
+| ![CSV import: rows to fix in place before anything is saved](docs/img/import-preview.png) | ![Checkout preview: each problem with its fix, and what the shopper sees](docs/img/checkout-preview.png) |
+| ![Audit log grouped by day, with filters and export](docs/img/audit-log.png)              | ![Settings: what checkout does, periods, staff emails and data](docs/img/settings.png)                   |
+
+<img src="docs/img/mobile.png" alt="The overview on a phone" width="260" align="right">
+
+On a phone the frame shows a menu button, the page tabs scroll sideways and the cards stack.
+
+The three images in [docs/portfolio](docs/portfolio) are the same screens framed as slides.
+
+<br clear="right">
+
+## Theme blocks
+
+`extensions/staff-store-theme` is a theme app extension. A store adds its blocks in the theme editor; they are written
+for any Online Store 2.0 theme and take the theme's fonts and colours, with one accent colour setting.
+`fernhill-theme`, a separate repository, is a full reference shop built around them.
+
+| Block                    | Where                 | What it shows                                                                          |
+| ------------------------ | --------------------- | -------------------------------------------------------------------------------------- |
+| My staff allowance       | Customer account page | What is left this period, the bar with its Low or Over word, perks, the last 5 entries |
+| Paid from your allowance | Cart                  | How much of the bag the allowance pays and what is left after the order                |
+| Staff Store (app embed)  | Every page            | Hides _Add to cart_ on staff-only products for other shoppers; a "to spend" pill       |
+
+![The account and cart blocks in a stand-in shop, for Hana Kim of the Staff group](docs/img/theme-blocks.png)
+
+The blocks read their data from the app through Shopify's app proxy (`/apps/staff-store/allowance` and
+`/apps/staff-store/access`), which signs each request and adds the signed-in customer; the app checks the signature
+and answers only for that customer. Nothing is shown to a signed-out shopper, nor to a customer outside every group.
+Settings says whether the account block is in the live theme (`read_themes`), and its _Balance on the account page_
+switch hides the balance in the account page, the cart and the pill without editing the theme (staff-only products
+stay hidden from other shoppers: that is a rule, not a balance). The blocks work with classic customer accounts (new customer
+accounts would need a customer account extension instead), their text is in English, and the cart block checks the
+cart when the page loads.
 
 ## How it fits together
 
@@ -81,9 +129,11 @@ flowchart LR
     Checkout[Checkout]
     Fn[Validation Function<br/>WebAssembly]
     Hooks[Webhooks]
+    Theme[Theme blocks<br/>account, cart, embed]
   end
   subgraph App[React Router app]
-    UI[Admin pages<br/>Polaris web components]
+    UI[Admin pages<br/>React, Polaris design tokens]
+    Proxy[App proxy routes<br/>signed, one customer]
     Services[Services<br/>groups, rules, allowances,<br/>import, sync]
     WH[Webhook routes<br/>HMAC, once per event]
     Client[Admin client<br/>retries, throttling]
@@ -91,6 +141,7 @@ flowchart LR
   DB[(Postgres<br/>Prisma)]
 
   Admin --> UI --> Services
+  Theme -- /apps/staff-store --> Proxy --> Services
   Services --> DB
   Services --> Client --> API
   API -- metafields: rules, allowance balances --> Fn
@@ -105,7 +156,10 @@ on their customer record. After every change and every order the app pushes the 
 
 ## Engineering choices
 
-- **One rule engine, two callers.** `extensions/staff-store-validation/src/engine.ts` is plain TypeScript over a plain
+- **One rule engine, two callers.** `extensions/staff-store-theme/
+blocks/                 account, cart and embed blocks (Liquid)
+assets/                 the script and stylesheet they share
+extensions/staff-store-validation/src/engine.ts` is plain TypeScript over a plain
   cart. The Function's entry point maps Shopify's input onto it; the admin's checkout preview calls it directly. The
   preview cannot drift from what checkout does.
 - **Money in integer minor units.** Amounts from Shopify are decimal strings and are converted as strings (no floating
@@ -176,10 +230,10 @@ The app asks for these scopes: `read_customers`, `write_customers` (tags, metafi
 ## Running the tests
 
 ```sh
-npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (84)
-npm run test:function     # the compiled WebAssembly on 21 cart fixtures, in Shopify's function runner (21)
-npm run test:integration  # Postgres + fake Admin API + signed webhooks (93)
-npm run test:e2e          # Playwright on demo mode (6)
+npm test                  # unit: money, periods and time zones, allowance math, CSV, rule engine (128)
+npm run test:function     # the compiled WebAssembly on cart fixtures, in Shopify's function runner (28)
+npm run test:integration  # Postgres + fake Admin API + signed webhooks (125)
+npm run test:e2e          # Playwright on demo mode, admin pages and theme blocks (10)
 npm run typecheck && npm run lint && npm run format:check
 ```
 
@@ -199,10 +253,13 @@ npm run typecheck && npm run lint && npm run format:check
   with Retry-After, `THROTTLED` with the cost bucket, 5xx, network errors, a burst of 300 calls, and the `Response`
   objects the Shopify library throws. Store credit is tested for the timeout case (marked unknown, not sent twice) and
   for settling it by hand. They run on a fixed date, so they pass on any day.
-- **End-to-end** tests build the app, start it in demo mode on port 3100 and drive Chromium: create a group, add a
-  rule, import a CSV, read the audit log; a CSV with problems; field errors; the checkout preview; a top-up; turning
-  checkout rules off. Polaris and the fonts load from Shopify's CDN and are cached in `e2e/.cache` for a week, so
-  later runs work offline. `npm run screenshots` writes the images in `docs/img`.
+- **End-to-end** tests build the app, start it in demo mode on port 3100 with its own database (`staffstore_e2e`, which
+  each test resets) and drive Chromium: create a group, add a rule, import a CSV, read the audit log; an import row
+  fixed in place; field errors; the checkout preview; a top-up; turning checkout rules off. The theme blocks run in a
+  stand-in shop that Playwright serves, with the app proxy forwarded to the app: a staff member's account page and
+  cart, a signed-out shopper, and a product only staff may buy. The font loads from Shopify's CDN and is cached in
+  `e2e/.cache` for a week, so later runs work offline. `npm run screenshots` writes the images in `docs/img` and the
+  slides in `docs/portfolio`; it runs the Vitest suites first to count them for the last slide.
 
 CI runs all of it on pull requests and pushes to `main`, and checks that the migrations match the Prisma schema
 ([.github/workflows/ci.yml](.github/workflows/ci.yml)).
@@ -230,6 +287,8 @@ CI runs all of it on pull requests and pushes to `main`, and checks that the mig
 | The Function, compiled to WebAssembly and run by Shopify's function runner                     | Checkout itself; the admin's checkout preview runs the same engine                                                           |
 | Every Admin GraphQL operation, validated against the 2026-10 schema with codegen               | `app/services/fake-admin`: answers the same operations from memory, with Shopify's cost-based throttling and its user errors |
 | Postgres and Prisma migrations                                                                 | —                                                                                                                            |
+| The theme blocks and the app proxy's signature check                                           | The browser tests serve the blocks from a stand-in shop; demo mode accepts proxy requests without a signature                |
+| Emails written to the outbox and the audit log                                                 | No email provider: emails stay queued until one is plugged in                                                                |
 
 ## Layout
 
@@ -241,7 +300,8 @@ app/
                           admin-operations (GraphQL)
   services/fake-admin/    the fake Admin API and the demo shop
   lib/                    pure helpers: time zones, allowance math, CSV, forms, the Function's config
-  components/             demo frame, download button
+  components/             shared UI (ui.tsx), demo frame, and one folder of cards per page
+  styles/app.css          the design tokens and every class the pages use
 extensions/staff-store-validation/
   src/engine.ts           the rules: access, limits, allowance
   src/*.graphql           the Function's input query
@@ -250,7 +310,7 @@ shared/                   money, periods and the config format, used by the app 
 prisma/                   schema and migrations
 test/                     unit and integration tests
 e2e/                      Playwright tests and screenshots
-docs/                     architecture, runbook, screenshots
+docs/                     architecture, runbook, screenshots, portfolio slides
 ```
 
 More: [docs/architecture.md](docs/architecture.md) for the data model and each flow, [docs/runbook.md](docs/runbook.md)
