@@ -456,7 +456,7 @@ export default function ImportEmployees() {
                         </td>
                         <td className={line.state === 'fix' ? 'sm bad-text' : 'sm mut'}>
                           {line.note}
-                          {line.state === 'fix' ? ' Fix it in the file or here.' : ''}
+                          {line.state === 'fix' ? '. Fix it in the file or here.' : ''}
                         </td>
                       </tr>
                     ))}
