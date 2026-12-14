@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Shop } from '@prisma/client';
 import { readAllowanceSnapshot, readFunctionConfig } from '../../shared/function-config';
 import { validateEmployeeCsv } from '../../app/lib/employee-csv';
-import { parseGroupForm, parseSettingsForm } from '../../app/lib/forms';
+import { parseGroupForm, parseRuleForm, parseSettingsForm } from '../../app/lib/forms';
 import { DEFAULT_MESSAGES, MESSAGE_KEYS } from '../../shared/messages';
 import { AdminApiError, type AdminClient } from '../../app/services/admin-client.server';
 import { addManualEntry, balanceFor, canUndo, undoManualEntry } from '../../app/services/allowances.server';
@@ -13,11 +13,11 @@ import { auditEventsForExport, listAuditEvents } from '../../app/services/audit.
 import { queueEmail } from '../../app/services/email.server';
 import { importEmployees, undoImport } from '../../app/services/employees.server';
 import type { FakeAdminApi } from '../../app/services/fake-admin';
-import { saveGroup } from '../../app/services/groups.server';
+import { saveGroup, saveRule } from '../../app/services/groups.server';
 import { runSettingsAction, settingsView } from '../../app/services/settings-page.server';
 import { currentMode, saveSettings, setupSteps, showSetupGuide } from '../../app/services/settings.server';
 import { enableCheckoutRules } from '../../app/services/sync.server';
-import { handleOrderCreated } from '../../app/services/webhooks.server';
+import { handleCheckoutUpdated, handleOrderCreated } from '../../app/services/webhooks.server';
 import { ACTOR, freshShop, prisma } from '../support/db';
 
 const ANA = 'gid://shopify/Customer/7001';
@@ -42,6 +42,26 @@ async function createGroup(values: Record<string, string> = {}) {
   const saved = await saveGroup(shop, admin, ACTOR, null, parsed.data);
   if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
   return saved.value;
+}
+
+const UNIFORMS = 'gid://shopify/Collection/4101';
+const WHOLESALE = 'gid://shopify/Collection/4102';
+const CHEF_JACKET = 8001;
+const COFFEE = 8005;
+
+async function createRule(values: Record<string, string>, collectionId = UNIFORMS) {
+  const data = form({ collectionIds: collectionId, ...values });
+  const parsed = parseRuleForm(
+    data,
+    new Map([
+      [UNIFORMS, 'Staff Uniforms'],
+      [WHOLESALE, 'Wholesale'],
+    ]),
+  );
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+  const saved = await saveRule(shop, admin, ACTOR, null, parsed.data);
+  if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
+  return saved.value.id;
 }
 
 async function importCsv(csv: string, options: { fileName?: string; emailNewPeople?: boolean } = {}) {
@@ -72,14 +92,36 @@ function config() {
 
 const delivery = (id: string) => ({ id, shop: shop.domain, topic: 'orders/create' });
 
-function orderPayload(id: number, amount: string, lines: { quantity: number; product_id: number; title: string }[]) {
+function orderPayload(
+  id: number,
+  amount: string,
+  lines: { quantity: number; product_id: number; title: string }[],
+  customer: { id: number; tags?: string } | null = { id: 7001 },
+) {
   return {
     id,
     admin_graphql_api_id: `gid://shopify/Order/${String(id)}`,
     name: `#${String(id)}`,
     created_at: '2026-12-10T15:00:00-05:00',
     current_subtotal_price_set: { shop_money: { amount, currency_code: 'USD' } },
-    customer: { id: 7001 },
+    customer,
+    line_items: lines,
+  };
+}
+
+function checkoutPayload(
+  token: string,
+  amount: string,
+  lines: { quantity: number; product_id: number; title: string }[],
+  customer: { id: number; tags?: string } | null = null,
+) {
+  return {
+    token,
+    currency: 'USD',
+    subtotal_price: amount,
+    updated_at: '2026-12-12T10:00:00-05:00',
+    completed_at: null,
+    customer,
     line_items: lines,
   };
 }
@@ -123,9 +165,117 @@ describe('what checkout does when a cart breaks a rule', () => {
     );
     const logged = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'checkout.let_through' } });
     expect(logged.summary).toBe(
-      'Order #1002 by Ana Silva broke a Staff rule (Warn only let it through): over the $300.00 order cap; 4 of Chef jacket, over the limit of 3',
+      'Order #1002 by Ana Silva broke a Staff rule (Warn only let it through): 4 of Chef jacket, over the limit of 3; over the $300.00 order cap',
     );
     expect(await prisma.ledgerEntry.findFirst({ where: { kind: 'SPEND' } })).toMatchObject({ itemCount: 4 });
+  });
+
+  it('logs a locked product bought in Warn only by a customer outside the groups', async () => {
+    await createGroup();
+    await createRule({ allowedTags: 'staff', mode: 'BLOCK' });
+    await settings({ enforcementMode: 'WARN' });
+    await handleOrderCreated(
+      delivery('o-3'),
+      orderPayload(1003, '45.00', [{ quantity: 1, product_id: CHEF_JACKET, title: 'Chef jacket' }], {
+        id: 7009,
+        tags: 'vip',
+      }),
+      admin,
+    );
+    const logged = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'checkout.let_through' } });
+    expect(logged).toMatchObject({
+      subjectType: 'order',
+      subjectId: 'gid://shopify/Order/1003',
+      summary:
+        'Order #1003 by a customer outside the groups broke an access rule (Warn only let it through): Chef jacket from Staff Uniforms, which their tags do not open',
+    });
+  });
+
+  it('logs a staff order over a collection’s per-order limit in Warn only', async () => {
+    await createGroup();
+    await createRule({ allowedTags: 'staff', verb: 'some', maxPerOrder: '2' }, WHOLESALE);
+    await settings({ enforcementMode: 'WARN' });
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    await handleOrderCreated(
+      delivery('o-4'),
+      orderPayload(1004, '200.00', [{ quantity: 6, product_id: COFFEE, title: 'Coffee beans 5 kg' }]),
+      admin,
+    );
+    const logged = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'checkout.let_through' } });
+    expect(logged.summary).toBe(
+      'Order #1004 by Ana Silva broke a Staff rule (Warn only let it through): 6 items from Wholesale, over the limit of 2 an order',
+    );
+  });
+
+  it('says checkout rules were off when an order broke a rule with checkout Off', async () => {
+    await createGroup({ maxOrderValue: '300.00' });
+    await settings({ enforcementMode: 'OFF' });
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    await handleOrderCreated(delivery('o-5'), orderPayload(1005, '330.00', []), admin);
+    const logged = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'checkout.let_through' } });
+    expect(logged.summary).toBe(
+      'Order #1005 by Ana Silva broke a Staff rule (checkout rules were off): over the $300.00 order cap',
+    );
+  });
+
+  it('checks the order against the balance before it, so an order that fits logs nothing', async () => {
+    await createGroup({ maxOrderValue: '300.00' });
+    await settings({ enforcementMode: 'WARN' });
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    await handleOrderCreated(delivery('o-6'), orderPayload(1006, '500.00', []), admin);
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'checkout.let_through' } })).toMatchObject({
+      summary: expect.stringMatching(/over the \$300\.00 order cap$/),
+    });
+  });
+});
+
+describe('what checkout stopped', () => {
+  it('logs each rule a checkout breaks once, under the rule, in Block mode', async () => {
+    await createGroup();
+    const rule = await createRule({ allowedTags: 'staff' });
+    const cart = [{ quantity: 1, product_id: CHEF_JACKET, title: 'Chef jacket' }];
+    const update = (id: string) => ({ id, shop: shop.domain, topic: 'checkouts/update' });
+    await handleCheckoutUpdated(update('c-1'), checkoutPayload('tok-1', '45.00', cart), admin);
+    await handleCheckoutUpdated(update('c-2'), checkoutPayload('tok-1', '45.00', cart), admin);
+    await handleCheckoutUpdated(update('c-3'), checkoutPayload('tok-2', '45.00', cart, { id: 7009 }), admin);
+    const stopped = await prisma.auditEvent.findMany({
+      where: { action: 'checkout.stopped' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(stopped.map((event) => [event.subjectType, event.subjectId, event.summary])).toEqual([
+      [
+        'rule',
+        rule,
+        'Checkout stopped a cart for a shopper who was not signed in: Chef jacket from Staff Uniforms, which their tags do not open',
+      ],
+      [
+        'rule',
+        rule,
+        'Checkout stopped a cart for a signed-in customer without a group tag: Chef jacket from Staff Uniforms, which their tags do not open',
+      ],
+    ]);
+  });
+
+  it('logs a staff limit under the person, and nothing in Warn only or for a finished checkout', async () => {
+    await createGroup({ maxOrderValue: '300.00' });
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    const update = (id: string) => ({ id, shop: shop.domain, topic: 'checkouts/update' });
+    await handleCheckoutUpdated(
+      update('c-4'),
+      { ...checkoutPayload('tok-3', '330.00', [], { id: 7001 }), completed_at: '2026-12-12T10:05:00-05:00' },
+      admin,
+    );
+    expect(await prisma.auditEvent.count({ where: { action: 'checkout.stopped' } })).toBe(0);
+    await handleCheckoutUpdated(update('c-5'), checkoutPayload('tok-3', '330.00', [], { id: 7001 }), admin);
+    const ana = await prisma.employee.findFirstOrThrow({ where: { customerId: ANA } });
+    expect(await prisma.auditEvent.findFirstOrThrow({ where: { action: 'checkout.stopped' } })).toMatchObject({
+      subjectType: 'employee',
+      subjectId: ana.id,
+      summary: 'Checkout stopped a cart for Ana Silva: over the $300.00 order cap',
+    });
+    await settings({ enforcementMode: 'WARN' });
+    await handleCheckoutUpdated(update('c-6'), checkoutPayload('tok-4', '330.00', [], { id: 7001 }), admin);
+    expect(await prisma.auditEvent.count({ where: { action: 'checkout.stopped' } })).toBe(1);
   });
 });
 

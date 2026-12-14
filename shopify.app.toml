@@ -47,6 +47,11 @@ api_version = "2026-10"
   topics = ["orders/cancelled"]
   uri = "/webhooks/orders/cancelled"
 
+  # What checkout stopped: the Function cannot tell the app, so the checkout is checked again here.
+  [[webhooks.subscriptions]]
+  topics = ["checkouts/update"]
+  uri = "/webhooks/checkouts/update"
+
   # customers/create too: a customer can be created already carrying a group tag.
   [[webhooks.subscriptions]]
   topics = ["customers/create"]

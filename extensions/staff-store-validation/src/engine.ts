@@ -1,7 +1,7 @@
 // The checkout rules, as plain functions over a plain cart. The Shopify entry point
 // (cart_validations_generate_run.ts) maps the Function input onto CartSnapshot; the admin app's
-// checkout preview, the storefront bag check and the orders webhook call the same functions, so they
-// always agree.
+// checkout preview, the storefront's Add to cart check, and the checkouts and orders webhooks
+// (app/services/rule-check.server.ts) call the same functions, so they always agree.
 
 import {
   messageTemplate,

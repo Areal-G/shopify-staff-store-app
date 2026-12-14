@@ -17,6 +17,8 @@ import { audit } from './audit.server';
 import { bumpConfigVersion, pushFunctionConfigQuietly } from './sync.server';
 import { isValidTimeZone } from '../lib/time-zones';
 import { GROUP_ORDER, groupForTags, reassignEmployees, redactedCustomerMarker } from './membership.server';
+import { breachPhrase, checkPaidCart, type PayloadLine } from './rule-check.server';
+import { currentMode } from './settings.server';
 
 export type WebhookOutcome = 'processed' | 'ignored' | 'duplicate';
 
@@ -74,8 +76,8 @@ export interface OrderPayload {
   currency?: string;
   current_subtotal_price?: string;
   current_subtotal_price_set?: { shop_money?: { amount?: string; currency_code?: string } };
-  customer?: { id?: number | string; admin_graphql_api_id?: string } | null;
-  line_items?: { quantity?: number; product_id?: number | string | null; title?: string }[];
+  customer?: { id?: number | string; admin_graphql_api_id?: string; tags?: string | null } | null;
+  line_items?: PayloadLine[];
 }
 
 /** Items in the order, for the history ("2 items"). */
@@ -111,21 +113,30 @@ export async function handleOrderCreated(
   payload: OrderPayload,
   admin: AdminClient | null,
 ): Promise<WebhookOutcome> {
-  const touched = { shop: null as Shop | null, employeeId: null as string | null, subtotalCents: 0 };
+  const touched: {
+    shop: Shop | null;
+    employeeId: string | null;
+    counted: boolean;
+    subtotal: { cents: number; currency: string } | null;
+  } = { shop: null, employeeId: null, counted: false, subtotal: null };
   const outcome = await processOnce(delivery, async (tx) => {
     const shop = await shopRow(tx, delivery.shop);
     touched.shop = shop;
+    touched.subtotal = orderSubtotal(payload);
     const customerId = customerGid(payload.customer?.admin_graphql_api_id ?? payload.customer?.id);
     const order = orderGid(payload);
-    if (!shop || !customerId || !order) return 'ignored';
+    if (!shop || !order) return 'ignored';
 
-    const employee = await tx.employee.findUnique({
-      where: { shopDomain_customerId: { shopDomain: shop.domain, customerId } },
-      include: { group: true },
-    });
+    const employee = customerId
+      ? await tx.employee.findUnique({
+          where: { shopDomain_customerId: { shopDomain: shop.domain, customerId } },
+          include: { group: true },
+        })
+      : null;
+    touched.employeeId = employee?.id ?? null;
     if (!employee?.group || employee.status !== 'ACTIVE') return 'ignored';
 
-    const subtotal = orderSubtotal(payload);
+    const subtotal = touched.subtotal;
     if (!subtotal || subtotal.cents <= 0) return 'ignored';
     if (subtotal.currency !== shop.currency) {
       await audit(tx, shop.domain, {
@@ -172,67 +183,85 @@ export async function handleOrderCreated(
           : `Order ${payload.name ?? order} used ${formatMinorPlain(subtotal.cents, subtotal.currency)} of ${personName(employee)}'s ${periodLabel(window.key, employee.group.period)} allowance`,
       detail: { orderId: order, amountCents: subtotal.cents, periodKey: window.key },
     });
-    touched.employeeId = employee.id;
-    touched.subtotalCents = subtotal.cents;
+    touched.counted = true;
     return 'processed';
   });
-  if (touched.shop && touched.employeeId) {
+  if (outcome === 'duplicate' || !touched.shop || !touched.subtotal) return outcome;
+  if (touched.counted && touched.employeeId) {
     await pushSnapshotsQuietly(touched.shop, admin, { id: touched.employeeId });
-    await afterOrder(touched.shop, touched.employeeId, payload, touched.subtotalCents);
   }
+  await afterOrder(touched.shop, admin, payload, {
+    subtotalCents: touched.subtotal.cents,
+    currency: touched.subtotal.currency,
+    employeeId: touched.employeeId,
+    counted: touched.counted,
+  });
   return outcome;
 }
 
+/** Why an order that broke a rule was not stopped, for the audit log. */
+function whyNotStopped(shop: Shop): string {
+  const mode = currentMode(shop);
+  switch (mode) {
+    case 'WARN':
+      return 'Warn only let it through';
+    case 'OFF':
+      return 'checkout rules were off';
+    case 'BLOCK':
+      return 'it did not go through checkout';
+  }
+}
+
 /**
- * After an order is counted: log the rules it broke (orders go through in Warn only mode, and orders from
- * the admin or POS skip checkout's rules), and queue the low-balance email once per period.
+ * After an order: log the rules it broke, checked by the same engine checkout runs (orders go through in
+ * Warn only mode and with checkout rules off, and orders from the admin or POS skip checkout), and queue
+ * the low-balance email once per period.
  */
-async function afterOrder(shop: Shop, employeeId: string, payload: OrderPayload, subtotalCents: number) {
+async function afterOrder(
+  shop: Shop,
+  admin: AdminClient | null,
+  payload: OrderPayload,
+  order: { subtotalCents: number; currency: string; employeeId: string | null; counted: boolean },
+) {
   try {
-    const employee = await prisma.employee.findUnique({ where: { id: employeeId }, include: { group: true } });
-    const group = employee?.group;
-    // A paused group has no limits to break and no allowance to run low.
-    if (!employee || !group?.enabled) return;
-    const balance = await balanceFor(shop, employee);
-    const money = (cents: number) => formatMinorPlain(cents, shop.currency);
-    const broken: string[] = [];
-    if (group.maxOrderValueCents !== null && subtotalCents > group.maxOrderValueCents) {
-      broken.push(`over the ${money(group.maxOrderValueCents)} order cap`);
-    }
-    if (group.maxQuantityPerProduct !== null) {
-      const perProduct = new Map<string, { title: string; quantity: number }>();
-      for (const line of payload.line_items ?? []) {
-        if (line.product_id === null || line.product_id === undefined) continue;
-        const key = String(line.product_id);
-        const entry = perProduct.get(key) ?? { title: line.title ?? 'a product', quantity: 0 };
-        entry.quantity += Number.isSafeInteger(line.quantity) ? (line.quantity ?? 0) : 0;
-        perProduct.set(key, entry);
-      }
-      for (const { title, quantity } of perProduct.values()) {
-        if (quantity > group.maxQuantityPerProduct) {
-          broken.push(`${String(quantity)} of ${title}, over the limit of ${String(group.maxQuantityPerProduct)}`);
-        }
-      }
-    }
-    if (group.maxOrdersPerPeriod !== null && balance && balance.orders > group.maxOrdersPerPeriod) {
-      broken.push(`order ${String(balance.orders)} of ${String(group.maxOrdersPerPeriod)} this period`);
-    }
-    const tracked = group.allowanceCents !== null && !group.issueStoreCredit;
-    const remaining = balance?.summary.remainingCents ?? null;
-    if (tracked && remaining !== null && remaining < 0) {
-      broken.push(`${money(-remaining)} over the allowance`);
-    }
-    if (broken.length) {
-      const mode = shop.enforcementMode === 'WARN' ? 'Warn only let it through' : 'it did not go through checkout';
+    const employee = order.employeeId
+      ? await prisma.employee.findUnique({ where: { id: order.employeeId }, include: { group: true } })
+      : null;
+    const placedAt = payload.created_at ? new Date(payload.created_at) : new Date();
+    const check = await checkPaidCart(shop, admin, {
+      lines: payload.line_items ?? [],
+      subtotalCents: order.subtotalCents,
+      currency: order.currency,
+      at: Number.isNaN(placedAt.getTime()) ? new Date() : placedAt,
+      customerTags: payload.customer ? parseTags(payload.customer.tags) : null,
+      employee,
+      alreadyCounted: order.counted ? { cents: order.subtotalCents } : undefined,
+    });
+    if (check?.problems.length) {
+      const broken = check.problems.map((problem) => breachPhrase(problem, check, order.currency));
+      const name = payload.name ?? '';
+      const member = employee?.status === 'ACTIVE' && employee.group ? { employee, group: employee.group } : null;
       await audit(prisma, shop.domain, {
         actor: 'checkout',
         action: 'checkout.let_through',
-        subjectType: 'employee',
-        subjectId: employee.id,
-        summary: `Order ${payload.name ?? ''} by ${personName(employee)} broke a ${group.name} rule (${mode}): ${broken.join('; ')}`,
-        detail: { order: payload.name ?? null, broken, mode: shop.enforcementMode },
+        subjectType: employee ? 'employee' : 'order',
+        subjectId: employee?.id ?? orderGid(payload),
+        summary: member
+          ? `Order ${name} by ${personName(member.employee)} broke a ${member.group.name} rule (${whyNotStopped(shop)}): ${broken.join('; ')}`
+          : `Order ${name} by a customer outside the groups broke an access rule (${whyNotStopped(shop)}): ${broken.join('; ')}`,
+        detail: {
+          order: payload.name ?? null,
+          broken,
+          kinds: check.problems.map((problem) => problem.kind),
+          mode: currentMode(shop),
+          collectionsRead: check.collectionsRead,
+        },
       });
     }
+    const group = employee?.group;
+    if (!employee || !group?.enabled || !order.counted) return;
+    const balance = await balanceFor(shop, employee);
+    const tracked = group.allowanceCents !== null && !group.issueStoreCredit;
     if (shop.lowBalanceEmail && balance && tracked && isLowBalance(balance.summary)) {
       await queueEmail(
         shop,
@@ -250,6 +279,87 @@ async function afterOrder(shop: Shop, employeeId: string, payload: OrderPayload,
   } catch (error) {
     console.error('[orders] could not check the order against the rules', error instanceof Error ? error.name : error);
   }
+}
+
+// checkouts/update
+
+export interface CheckoutPayload {
+  token?: string;
+  customer?: { id?: number | string; admin_graphql_api_id?: string; tags?: string | null } | null;
+  line_items?: PayloadLine[];
+  subtotal_price?: string;
+  currency?: string;
+  presentment_currency?: string;
+  updated_at?: string;
+  completed_at?: string | null;
+}
+
+/**
+ * checkouts/update: the Function cannot tell the app what it stopped, but Shopify sends the checkout. It is
+ * checked with the same engine, and each rule it breaks is logged once per checkout as "stopped" (Block
+ * mode only: in Warn only checkout lets it through, and the order is logged when it is placed).
+ */
+export async function handleCheckoutUpdated(
+  delivery: Delivery,
+  payload: CheckoutPayload,
+  admin: AdminClient | null,
+): Promise<WebhookOutcome> {
+  const outcome = await processOnce(delivery, () => Promise.resolve('processed' as const));
+  if (outcome === 'duplicate') return outcome;
+  const shop = await prisma.shop.findUnique({ where: { domain: delivery.shop } });
+  const token = payload.token;
+  const currency = payload.presentment_currency ?? payload.currency;
+  const subtotalCents = currency && payload.subtotal_price ? decimalToMinor(payload.subtotal_price, currency) : null;
+  if (!shop || !token || !currency || subtotalCents === null || payload.completed_at) return 'ignored';
+  if (currentMode(shop) !== 'BLOCK') return 'ignored';
+  const customerId = customerGid(payload.customer?.admin_graphql_api_id ?? payload.customer?.id);
+  const employee = customerId
+    ? await prisma.employee.findUnique({
+        where: { shopDomain_customerId: { shopDomain: shop.domain, customerId } },
+        include: { group: true },
+      })
+    : null;
+  const updatedAt = payload.updated_at ? new Date(payload.updated_at) : new Date();
+  const check = await checkPaidCart(shop, admin, {
+    lines: payload.line_items ?? [],
+    subtotalCents,
+    currency,
+    at: Number.isNaN(updatedAt.getTime()) ? new Date() : updatedAt,
+    customerTags: payload.customer ? parseTags(payload.customer.tags) : null,
+    employee,
+  });
+  if (!check?.problems.length) return 'ignored';
+  const who = employee
+    ? personName(employee)
+    : payload.customer
+      ? 'a signed-in customer without a group tag'
+      : 'a shopper who was not signed in';
+  for (const problem of check.problems) {
+    const subject = problem.ruleId
+      ? { subjectType: 'rule' as const, subjectId: problem.ruleId }
+      : employee
+        ? { subjectType: 'employee' as const, subjectId: employee.id }
+        : null;
+    if (!subject) continue;
+    // A shopper who keeps editing the same checkout is counted once per rule.
+    const seen = await prisma.auditEvent.findFirst({
+      where: {
+        shopDomain: shop.domain,
+        action: 'checkout.stopped',
+        ...subject,
+        detail: { path: ['checkout'], equals: token },
+      },
+    });
+    if (seen) continue;
+    await audit(prisma, shop.domain, {
+      actor: 'checkout',
+      action: 'checkout.stopped',
+      ...subject,
+      summary: `Checkout stopped a cart for ${who}: ${breachPhrase(problem, check, currency)}`,
+      detail: { kind: problem.kind, ruleId: problem.ruleId ?? null, checkout: token },
+    });
+  }
+  return 'processed';
 }
 
 export async function handleOrderCancelled(

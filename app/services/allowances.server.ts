@@ -81,6 +81,23 @@ export async function balanceFor(shop: Shop, employee: Employee & { group: Group
   return (await balancesFor(shop, [employee], now)).get(employee.id) ?? null;
 }
 
+/** The balance as checkout reads it from the customer's metafield. */
+export function allowanceSnapshot(
+  shop: Pick<Shop, 'currency'>,
+  group: Pick<Group, 'customerTag' | 'period'>,
+  balance: EmployeeBalance,
+): AllowanceSnapshot {
+  return {
+    v: 1,
+    groupTag: group.customerTag,
+    period: group.period,
+    periodKey: balance.periodKey,
+    remainingCents: balance.summary.remainingCents,
+    currency: shop.currency,
+    orders: balance.orders,
+  };
+}
+
 async function snapshotsFor(shop: Shop, where: Prisma.EmployeeWhereInput, now: Date) {
   const employees = await prisma.employee.findMany({
     where: {
@@ -97,15 +114,7 @@ async function snapshotsFor(shop: Shop, where: Prisma.EmployeeWhereInput, now: D
   for (const employee of employees) {
     const balance = balances.get(employee.id);
     if (!balance || !employee.group || !employee.customerId) continue;
-    snapshots.set(employee.customerId, {
-      v: 1,
-      groupTag: employee.group.customerTag,
-      period: employee.group.period,
-      periodKey: balance.periodKey,
-      remainingCents: balance.summary.remainingCents,
-      currency: shop.currency,
-      orders: balance.orders,
-    });
+    snapshots.set(employee.customerId, allowanceSnapshot(shop, employee.group, balance));
   }
   return snapshots;
 }
