@@ -107,19 +107,22 @@ export function checkManualAmount(cents: number | null, kind: 'TOP_UP' | 'ADJUST
   return { ok: true, cents };
 }
 
-/** Under this share of the allowance left, the balance is low (the list's Low tab, the low-balance email). */
+/**
+ * Under this share of the allowance left, the balance is low: the Low chip and tab, the overview count,
+ * the low-balance email, and the bars in the admin and on the storefront all use this one line.
+ */
 export const LOW_SHARE = 0.1;
 
 export type BalanceTone = 'ok' | 'low' | 'over' | 'none';
 
 /**
- * How a balance bar looks: teal while under 75% is used, amber ("Low") from 75%, red ("Over") past the
- * total. Only possible in Warn only mode, or when the allowance was lowered mid-period.
+ * How a balance bar looks: "Low" under LOW_SHARE left, "Over" past the total (only possible in Warn only
+ * mode, or when the allowance was lowered mid-period).
  */
 export function balanceTone(leftCents: number | null, totalCents: number | null): BalanceTone {
   if (leftCents === null || totalCents === null || totalCents <= 0) return 'none';
   if (leftCents < 0) return 'over';
-  return leftCents <= totalCents * 0.25 ? 'low' : 'ok';
+  return leftCents < totalCents * LOW_SHARE ? 'low' : 'ok';
 }
 
 /** Allowance plus top-ups and adjustments: the "of $650" of "$177 left of $650". */

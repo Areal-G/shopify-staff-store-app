@@ -112,9 +112,12 @@ describe('group templates', () => {
 });
 
 describe('balances', () => {
-  it('is teal under 75% used, low from 75%, over below zero', () => {
+  it('is low under 10% left, the same line everywhere, and over below zero', () => {
     expect(balanceTone(30000, 50000)).toBe('ok');
-    expect(balanceTone(12500, 50000)).toBe('low');
+    // The same line as isLowBalance, the Low tab and the email: under 10% left.
+    expect(balanceTone(12500, 50000)).toBe('ok');
+    expect(balanceTone(5000, 50000)).toBe('ok');
+    expect(balanceTone(4999, 50000)).toBe('low');
     expect(balanceTone(1200, 50000)).toBe('low');
     expect(balanceTone(-100, 50000)).toBe('over');
   });

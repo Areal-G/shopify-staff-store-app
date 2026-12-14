@@ -4,6 +4,7 @@
 
 import { useEffect, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { balanceTone, type BalanceTone } from '../lib/allowance';
 
 const ICONS = {
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -101,11 +102,11 @@ export function DotChip({ tone = 'ok', children }: { tone?: 'ok' | 'warn' | 'bad
 
 export type BarTone = 'teal' | 'warn' | 'bad' | 'info';
 
-/** How full a balance bar is: teal under 75% used, amber from 75%, red once over. */
+const BAR_TONE: Record<BalanceTone, BarTone> = { ok: 'teal', none: 'teal', low: 'warn', over: 'bad' };
+
+/** A balance bar's colour, from the same Low and Over lines as the chips and the storefront. */
 export function usageTone(usedCents: number, totalCents: number): BarTone {
-  if (totalCents <= 0) return 'teal';
-  if (usedCents > totalCents) return 'bad';
-  return usedCents / totalCents >= 0.75 ? 'warn' : 'teal';
+  return BAR_TONE[balanceTone(totalCents - usedCents, totalCents)];
 }
 
 export function Bar({
