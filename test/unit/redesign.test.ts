@@ -158,6 +158,22 @@ describe('exports', () => {
     expect(toCsv(['a', 'b'], [['x,y', '=SUM(A1)']])).toBe('a,b\r\n"x,y",\'=SUM(A1)\r\n');
   });
 
+  it('leaves negative amounts as numbers a spreadsheet can add up', () => {
+    expect(toCsv(['amount'], [['-12.34'], [-50], ['-7'], [-0.5]])).toBe('amount\r\n-12.34\r\n-50\r\n-7\r\n-0.5\r\n');
+  });
+
+  it('still defuses cells that start like a formula, including a minus that is not a plain number', () => {
+    const cells = ['=HYPERLINK("x")', '+1', '@SUM(A1)', '\tx', '\rx', '-1+2', '-A1', '-', '--5'];
+    expect(
+      toCsv(
+        ['a'],
+        cells.map((value) => [value]),
+      )
+        .split('\r\n')
+        .slice(1, -1),
+    ).toEqual(['"\'=HYPERLINK(""x"")"', "'+1", "'@SUM(A1)", "'\tx", '"\'\rx"', "'-1+2", "'-A1", "'-", "'--5"]);
+  });
+
   it('writes a ZIP that lists its files with the right checksums', () => {
     expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
     const zip = zipFiles([

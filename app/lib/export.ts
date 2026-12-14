@@ -3,10 +3,21 @@
 
 export type CsvCell = string | number | boolean | Date | null | undefined;
 
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+
+/**
+ * Whether a spreadsheet would run the cell as a formula. A leading minus only counts when the rest is not a
+ * plain number: amounts such as -50.00 must stay numbers so the columns add up.
+ */
+function looksLikeFormula(text: string): boolean {
+  if (/^[=+@\t\r]/.test(text)) return true;
+  return text.startsWith('-') && !PLAIN_NUMBER.test(text);
+}
+
 /** One CSV cell. Cells that a spreadsheet would run as a formula get a leading quote mark. */
 function cell(value: CsvCell): string {
   let text = value === null || value === undefined ? '' : value instanceof Date ? value.toISOString() : String(value);
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if (looksLikeFormula(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
