@@ -352,10 +352,22 @@ export interface ProductSummary {
 }
 
 /** Products for the checkout preview's "Add product", with their price and collections. */
-export async function searchProducts(admin: AdminClient, search?: string): Promise<ProductSummary[]> {
-  const data = await admin.request<ProductsSearchQuery>(PRODUCTS_SEARCH, {
-    query: search ? `title:*${search.replace(/[*"\\]/g, '')}*` : null,
-  });
+export async function searchProducts(
+  admin: AdminClient,
+  search?: string,
+  ids?: readonly string[],
+): Promise<ProductSummary[]> {
+  // By id when given (the products already in a preview cart), otherwise by words in the title.
+  const numbers = (ids ?? []).map((id) => id.split('/').pop() ?? '').filter((id) => /^\d+$/.test(id));
+  const query = numbers.length
+    ? numbers
+        .slice(0, 20)
+        .map((id) => `id:${id}`)
+        .join(' OR ')
+    : search
+      ? `title:*${search.replace(/[*"\\]/g, '')}*`
+      : null;
+  const data = await admin.request<ProductsSearchQuery>(PRODUCTS_SEARCH, { query });
   return data.products.nodes.map((node) => {
     const price = node.priceRangeV2.minVariantPrice;
     return {

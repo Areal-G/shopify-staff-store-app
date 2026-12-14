@@ -116,11 +116,13 @@ const HANDLERS: Record<string, Handler> = {
 
   ProductsSearch: (state, { query }) => {
     const needle = /title:\*(.*)\*/.exec(str(query))?.[1]?.toLowerCase() ?? '';
+    // "id:8001 OR id:8005", as Shopify's search syntax takes it.
+    const ids = [...str(query).matchAll(/\bid:(\d+)/g)].map((match) => `gid://shopify/Product/${match[1] ?? ''}`);
     const titles = new Map(state.collections.map((collection) => [collection.id, collection.title]));
     return {
       products: {
         nodes: state.products
-          .filter((product) => product.title.toLowerCase().includes(needle))
+          .filter((product) => (ids.length ? ids.includes(product.id) : product.title.toLowerCase().includes(needle)))
           .sort((a, b) => a.title.localeCompare(b.title))
           .slice(0, 20)
           .map((product) => ({

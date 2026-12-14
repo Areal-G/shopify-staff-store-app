@@ -12,6 +12,7 @@ import {
   debitStoreCredit,
   fetchCustomer,
   fetchShopInfo,
+  searchProducts,
   setJsonMetafields,
 } from '../../app/services/admin-operations.server';
 import { FakeAdminApi } from '../../app/services/fake-admin';
@@ -42,6 +43,19 @@ function setup(options: { bucket?: number; restoreRate?: number } & AdminClientO
 const ANA = 'gid://shopify/Customer/7001';
 
 describe('Admin GraphQL client against the fake Admin API', () => {
+  it('finds products by title words, or by id for the products already in a preview cart', async () => {
+    const { admin } = setup();
+    expect((await searchProducts(admin, 'sampler')).map((product) => product.title)).toEqual([
+      'Spice sampler',
+      'Tea sampler',
+    ]);
+    const byId = await searchProducts(admin, 'ignored', ['gid://shopify/Product/8005', 'gid://shopify/Product/8001']);
+    expect(byId.map((product) => [product.title, product.priceCents])).toEqual([
+      ['Chef jacket', 4500],
+      ['Coffee beans 5 kg', 12000],
+    ]);
+  });
+
   it('answers queries', async () => {
     const { admin } = setup();
     expect(await fetchShopInfo(admin)).toMatchObject({ currencyCode: 'USD', ianaTimezone: 'America/New_York' });
