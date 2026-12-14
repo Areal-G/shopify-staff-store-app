@@ -153,6 +153,55 @@ describe('Admin GraphQL client against the fake Admin API', () => {
   });
 });
 
+describe('createAdminClient edge cases', () => {
+  const noSleep = { sleep: () => Promise.resolve() };
+
+  it('caps a very long Retry-After at maxDelayMs', async () => {
+    const sleeps: number[] = [];
+    let calls = 0;
+    const client = createAdminClient(
+      () => {
+        calls++;
+        return Promise.resolve(
+          calls === 1 ? { status: 429, retryAfterSeconds: 3600 } : { status: 200, body: { data: { ok: true } } },
+        );
+      },
+      { maxDelayMs: 15_000, sleep: (ms) => (sleeps.push(ms), Promise.resolve()) },
+    );
+    await expect(client.request('query A { shop { id } }')).resolves.toEqual({ ok: true });
+    expect(sleeps).toEqual([15_000]);
+  });
+
+  it('fails a 4xx at once, without retrying', async () => {
+    let calls = 0;
+    const client = createAdminClient(() => {
+      calls++;
+      return Promise.resolve({ status: 403, body: { errors: [{ message: 'Access denied' }] } });
+    }, noSleep);
+    const error = await client.request('query A { shop { id } }').catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ kind: 'client', attempts: 1 });
+    expect(calls).toBe(1);
+  });
+
+  it('fails a reply without data', async () => {
+    const client = createAdminClient(() => Promise.resolve({ status: 200, body: {} }), noSleep);
+    await expect(client.request('query A { shop { id } }')).rejects.toThrow('A: no data in the reply');
+  });
+
+  it('never repeats a money mutation after a lost connection, and reports the outcome as unknown', async () => {
+    let calls = 0;
+    const client = createAdminClient(() => {
+      calls++;
+      return Promise.reject(new TypeError('fetch failed'));
+    }, noSleep);
+    const error = await client
+      .request('mutation Credit { x }', {}, { retry: 'throttle-only' })
+      .catch((caught: unknown) => caught);
+    expect(calls).toBe(1);
+    expect(error).toMatchObject({ kind: 'network', outcomeUnknown: true });
+  });
+});
+
 describe('shopifyTransport', () => {
   it('maps the errors @shopify/shopify-api throws onto retryable results', async () => {
     const throttling = Object.assign(new Error('throttled'), { response: { code: 429, retryAfter: '2' } });

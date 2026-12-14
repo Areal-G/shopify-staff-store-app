@@ -33,6 +33,7 @@ export default defineConfig({
           name: 'integration',
           include: ['test/integration/**/*.test.ts'],
           globalSetup: ['test/support/global-setup.ts'],
+          setupFiles: ['test/support/fixed-clock.ts'],
           env: {
             DATABASE_URL: TEST_DATABASE_URL,
             TEST_DATABASE_URL,

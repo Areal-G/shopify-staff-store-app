@@ -31,11 +31,16 @@ describe('parseCsv', () => {
   it('reports broken quoting with the line', () => {
     expect(() => parseCsv('a,b\n"open,c\n')).toThrow(CsvSyntaxError);
     expect(() => parseCsv('a,b\n"x"y,c\n')).toThrow(/closing quote/);
-    try {
-      parseCsv('a\nb\n"never closed');
-    } catch (error) {
-      expect((error as CsvSyntaxError).line).toBe(3);
-    }
+    const thrown = (() => {
+      try {
+        parseCsv('a\nb\n"never closed');
+        return null;
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(thrown).toBeInstanceOf(CsvSyntaxError);
+    expect((thrown as CsvSyntaxError).line).toBe(3);
   });
 });
 

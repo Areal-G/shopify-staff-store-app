@@ -91,7 +91,7 @@ describe('groups and access rules', () => {
     const parsed = parseGroupForm(form({ name: 'Staff', customerTag: 'team', period: 'QUARTER' }), 'USD');
     if (!parsed.ok) throw new Error('form');
     const result = await saveGroup(shop, admin, ACTOR, group.id, parsed.data);
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, errors: { customerTag: expect.stringContaining('cannot change') } });
     expect((await prisma.group.findUniqueOrThrow({ where: { id: group.id } })).customerTag).toBe('staff');
   });
 
@@ -340,6 +340,8 @@ describe('employee import', () => {
     fake.drainBucket();
     const outcome = await importCsv('email,group\nana.silva@fernhill.example,Staff\nben.okafor@fernhill.example,Staff');
     expect(outcome.created).toBe(2);
+    // The first lookup met an empty bucket and was sent again once it refilled.
+    expect(fake.state.calls.filter((call) => call === 'CustomerByEmail').length).toBeGreaterThan(2);
   });
 
   it('removing access takes the tag off the customer', async () => {
