@@ -19,7 +19,6 @@ export interface SettingsView {
   quarterStartMonth: number;
   countRefunds: boolean;
   lowBalanceEmail: boolean;
-  newPeriodEmail: boolean;
   accountBlockEnabled: boolean;
   /** True when the live theme has the block, false when it does not, null when the theme could not be read. */
   accountBlockInTheme: boolean | null;
@@ -41,7 +40,6 @@ export async function settingsView(shop: Shop, admin: AdminClient, demo: boolean
     quarterStartMonth: shop.quarterStartMonth,
     countRefunds: shop.countRefunds,
     lowBalanceEmail: shop.lowBalanceEmail,
-    newPeriodEmail: shop.newPeriodEmail,
     accountBlockEnabled: shop.accountBlockEnabled,
     accountBlockInTheme: inTheme,
     messages: MESSAGE_KEYS.map((key) => ({

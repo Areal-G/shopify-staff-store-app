@@ -209,7 +209,6 @@ export function parseSettingsForm(form: FormData) {
     quarterStartMonth: z.coerce.number().int().min(1).max(12),
     countRefunds: z.boolean(),
     lowBalanceEmail: z.boolean(),
-    newPeriodEmail: z.boolean(),
     accountBlockEnabled: z.boolean(),
   });
   const on = (name: string) => form.get(name) === 'on' || form.get(name) === 'true';
@@ -218,7 +217,6 @@ export function parseSettingsForm(form: FormData) {
     quarterStartMonth: text(form, 'quarterStartMonth') || '1',
     countRefunds: on('countRefunds'),
     lowBalanceEmail: on('lowBalanceEmail'),
-    newPeriodEmail: on('newPeriodEmail'),
     accountBlockEnabled: on('accountBlockEnabled'),
   });
   if (!parsed.success) return { ok: false, errors: fieldErrors(parsed.error) } as const;

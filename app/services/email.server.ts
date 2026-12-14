@@ -37,7 +37,6 @@ export function queuedNote(): string {
 
 const KIND_LABEL: Record<EmailKind, string> = {
   LOW_BALANCE: 'low-balance email',
-  NEW_PERIOD: 'new-period email',
   WELCOME: 'welcome email',
 };
 
@@ -105,13 +104,6 @@ export function lowBalanceEmail(name: string, leftCents: number, currency: strin
     body:
       `Hi ${name},\n\nYou have ${formatMinorPlain(leftCents, currency)} left of your staff allowance at ${storeName}. ` +
       `It starts again at the next reset.\n`,
-  };
-}
-
-export function newPeriodEmail(name: string, amountCents: number, currency: string, storeName: string) {
-  return {
-    subject: `Your staff allowance is back to ${formatMinorPlain(amountCents, currency)}`,
-    body: `Hi ${name},\n\nA new period has started: you have ${formatMinorPlain(amountCents, currency)} to spend at ${storeName}.\n`,
   };
 }
 

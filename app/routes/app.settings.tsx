@@ -20,7 +20,6 @@ function savedValuesKey(view: SettingsView): string {
     view.quarterStartMonth,
     view.countRefunds,
     view.lowBalanceEmail,
-    view.newPeriodEmail,
     view.accountBlockEnabled,
     view.messages.map((message) => message.value),
   ]);

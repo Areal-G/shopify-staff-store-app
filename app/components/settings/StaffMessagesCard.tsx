@@ -31,9 +31,6 @@ export function StaffMessagesCard({ view, errors }: { view: SettingsView; errors
       <SettingRow title="Low-balance email" hint="Sent once when someone has less than 10% left.">
         <Switch name="lowBalanceEmail" label="Low-balance email" defaultChecked={view.lowBalanceEmail} />
       </SettingRow>
-      <SettingRow title="New period email" hint="Tells everyone their allowance has reset, with the amount.">
-        <Switch name="newPeriodEmail" label="New period email" defaultChecked={view.newPeriodEmail} />
-      </SettingRow>
       <SettingRow
         title="Balance on the account page"
         hint={

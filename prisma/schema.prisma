@@ -56,7 +56,6 @@ model Shop {
   /// A cancelled or refunded order (or part of one) gives its money back to the allowance.
   countRefunds      Boolean         @default(true)
   lowBalanceEmail   Boolean         @default(true)
-  newPeriodEmail    Boolean         @default(false)
   /// Show "My staff allowance" on the customer account page (the theme block also has to be added).
   accountBlockEnabled Boolean       @default(true)
   /// The first-run setup guide was skipped or finished.
@@ -311,7 +310,6 @@ model ImportBatch {
 
 enum EmailKind {
   LOW_BALANCE
-  NEW_PERIOD
   WELCOME
 }
 
@@ -333,7 +331,7 @@ model EmailMessage {
   body       String
   status     EmailStatus @default(QUEUED)
   error      String?
-  // One email per reason: "low:<employee>:<period>", "period:<employee>:<period>", "welcome:<employee>".
+  // One email per reason: "low:<employee>:<period>", "welcome:<employee>".
   dedupeKey  String
   createdAt  DateTime    @default(now())
   sentAt     DateTime?

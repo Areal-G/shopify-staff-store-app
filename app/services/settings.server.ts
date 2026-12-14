@@ -70,8 +70,6 @@ export async function saveSettings(
   }
   if (input.lowBalanceEmail !== shop.lowBalanceEmail)
     changed.push(`low-balance email ${input.lowBalanceEmail ? 'on' : 'off'}`);
-  if (input.newPeriodEmail !== shop.newPeriodEmail)
-    changed.push(`new-period email ${input.newPeriodEmail ? 'on' : 'off'}`);
   if (input.accountBlockEnabled !== shop.accountBlockEnabled) {
     changed.push(`balance on the account page ${input.accountBlockEnabled ? 'on' : 'off'}`);
   }
@@ -86,7 +84,6 @@ export async function saveSettings(
         quarterStartMonth: input.quarterStartMonth,
         countRefunds: input.countRefunds,
         lowBalanceEmail: input.lowBalanceEmail,
-        newPeriodEmail: input.newPeriodEmail,
         accountBlockEnabled: input.accountBlockEnabled,
         checkoutMessages: messages,
       },
