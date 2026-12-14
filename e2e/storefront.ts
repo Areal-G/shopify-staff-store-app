@@ -28,13 +28,30 @@ function embed(signedIn: boolean): string {
   style="--ssa-accent: #2f5d4b;" hidden></div>`;
 }
 
+/** The bag drawer a theme draws around the bag block: its items and checkout button belong to the theme. */
+const BAG_DRAWER = `<div class="drawer"><h2>Your bag · 2 items</h2>
+  <div class="item"><span class="thumb"></span><div><b>Chef jacket</b><small>White · M · Qty 3</small></div><b>$135.00</b></div>
+  <div class="item"><span class="thumb"></span><div><b>Wool scarf</b><small>Moss · Qty 1</small></div><b>$30.00</b></div>
+  ${BAG_BLOCK}<button type="button" class="checkout">Check out · $165.00</button></div>`;
+
+// A plain, neutral theme: white header and cards on a light grey page. The blocks bring only their own card.
 function shopPage(body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fernhill</title>
   <link rel="stylesheet" href="/staff-store.css">
-  <style>body{font:15px/1.5 system-ui,sans-serif;color:#1d2a22;background:#f6f1ea;margin:0;padding:32px}
-  main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:32px;max-width:1200px;margin:auto}
-  h1{font-size:30px;margin:0 0 16px}</style></head>
-  <body>${body}<script src="/staff-store.js" defer></script></body></html>`;
+  <style>body{font:15px/1.5 Inter,-apple-system,'Segoe UI',sans-serif;color:#1d2a22;background:#f4f4f2;margin:0}
+  header{display:flex;align-items:center;gap:32px;padding:20px 48px;background:#fff;border-bottom:1px solid #e6e6e3}
+  header strong{font-size:20px} header nav{display:flex;gap:24px;font-weight:500;font-size:14px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:40px;max-width:1344px;margin:auto;padding:40px 48px}
+  h1{font-size:30px;margin:0 0 20px} .eyebrow{margin:0;font-size:13px;font-weight:500;color:#5c6660}
+  .ssa-card{background:#fff}
+  .drawer{display:flex;flex-direction:column;gap:16px;padding:20px 22px;background:#fff;border-radius:14px;
+    box-shadow:0 8px 30px rgb(0 0 0 / 8%)}
+  .drawer h2{font-size:17px;margin:0;padding-bottom:12px;border-bottom:1px solid #ececea}
+  .item{display:grid;grid-template-columns:60px 1fr auto;gap:14px;align-items:start;font-size:14px}
+  .item small{display:block;color:#5c6660} .thumb{width:60px;height:60px;border-radius:8px;background:#efefec}
+  .checkout{font:inherit;font-weight:600;padding:14px;border:0;border-radius:10px;background:#1d2a22;color:#fff}</style></head>
+  <body><header><strong>Fernhill</strong><nav><span>Kitchen</span><span>Workwear</span><span>Staff Uniforms</span>
+  <span>Samples</span></nav></header>${body}<script src="/staff-store.js" defer></script></body></html>`;
 }
 
 /**
@@ -74,7 +91,7 @@ export async function serveShop(page: Page, appUrl: string, customer: string | n
       await route.fulfill({
         contentType: 'text/html',
         body: shopPage(
-          `<main><div><p>My account</p><h1>Hi Hana</h1>${ACCOUNT_BLOCK}</div><aside>${BAG_BLOCK}</aside></main>`,
+          `<main><div><p class="eyebrow">My account</p><h1>Hi Hana</h1>${ACCOUNT_BLOCK}</div><aside>${BAG_DRAWER}</aside></main>${embed(customer !== null)}`,
         ),
       });
       return;

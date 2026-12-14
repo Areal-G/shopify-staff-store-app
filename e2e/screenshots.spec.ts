@@ -54,16 +54,30 @@ test('admin screenshots and the first two slides', async ({ page, demo }) => {
   await shot(page, 'groups');
   await page.getByRole('link', { name: 'Staff', exact: true }).click();
   await page.waitForURL(/\/app\/groups\/.+/);
+  // As on the board: an edit waiting to be saved, so the Unsaved changes bar shows.
+  await page.getByLabel('Amount per person').fill('550.00');
+  await page.getByRole('region', { name: 'Unsaved changes' }).waitFor();
   await shot(page, 'group-edit');
 
   await open(page, '/app/rules');
   await shot(page, 'access-rules');
 
   await open(page, '/app/employees');
+  await page
+    .getByRole('checkbox', { name: /^Select (?!everyone)/ })
+    .nth(0)
+    .check();
+  await page
+    .getByRole('checkbox', { name: /^Select (?!everyone)/ })
+    .nth(1)
+    .check();
+  await page.getByRole('form', { name: 'Bulk actions' }).waitFor();
   await shot(page, 'employees');
   await open(page, '/app/employees?q=hana');
   await page.getByRole('link', { name: 'Hana Kim' }).click();
   await page.waitForURL(/\/app\/employees\/.+/);
+  await page.getByLabel('Amount', { exact: true }).fill('50.00');
+  await page.getByLabel('Reason', { exact: true }).fill('Replacement apron');
   await shot(page, 'employee');
 
   await open(page, '/app/employees/import');
@@ -76,6 +90,7 @@ test('admin screenshots and the first two slides', async ({ page, demo }) => {
         'lucia.fernandez@fernhill.example,Lucia,Fernandez,staff',
         'quinn.doyle@mail.example,Quinn,Doyle,Staff',
         'sam.lee@fernhill.example,Sam,Lee,Managers',
+        'omar.haddad@fernhill.example,Omar,Haddad,Managers',
         'not-an-email,Pat,Jones,Staff',
       ].join('\n'),
     );
