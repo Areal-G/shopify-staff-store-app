@@ -1,0 +1,3 @@
+# The storefront side: blocks a merchant adds to any Online Store 2.0 theme in the theme editor.
+name = "Staff Store blocks"
+type = "theme"

@@ -17,7 +17,7 @@
     "prisma": "prisma",
     "graphql-codegen": "graphql-codegen",
     "vite": "vite",
-    "typecheck": "npm run typegen -w extensions/staff-store-validation && react-router typegen && tsc --noEmit",
+    "typecheck": "npm run typegen -w extensions/staff-store-validation && react-router typegen && tsc --noEmit && tsc -p extensions/staff-store-theme",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

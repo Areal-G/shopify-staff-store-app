@@ -1,0 +1,209 @@
+/*
+ * The Staff Store theme blocks. They take the theme's font and text colour and only add a quiet card, so
+ * they sit in any theme. The accent comes from each block's colour setting. Amber and red always come with
+ * a word ("Low", "Over"), never colour alone.
+ */
+.ssa {
+  --ssa-line: color-mix(in srgb, currentColor 14%, transparent);
+  --ssa-soft: color-mix(in srgb, currentColor 6%, transparent);
+  --ssa-muted: color-mix(in srgb, currentColor 68%, transparent);
+  --ssa-low: #8a5a00;
+  --ssa-low-bg: #fff1cc;
+  --ssa-over: #b42318;
+  --ssa-over-bg: #fee9e8;
+  font: inherit;
+  color: inherit;
+  box-sizing: border-box;
+}
+.ssa *,
+.ssa *::before {
+  box-sizing: inherit;
+  margin: 0;
+}
+.ssa[hidden],
+.ssa-hidden {
+  display: none !important;
+}
+.ssa-card,
+.ssa-bag {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 28px;
+  border: 1px solid var(--ssa-line);
+  border-radius: 12px;
+}
+.ssa-bag {
+  padding: 14px 16px;
+  border: 0;
+  background: color-mix(in srgb, var(--ssa-accent) 12%, transparent);
+  gap: 8px;
+}
+.ssa-head,
+.ssa-legend,
+.ssa-history__line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.ssa-title {
+  font-size: 1.15em;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.ssa-strong {
+  font-weight: 650;
+}
+.ssa-muted,
+.ssa-legend {
+  color: var(--ssa-muted);
+  font-size: 0.9em;
+}
+.ssa-num,
+.ssa-amount,
+.ssa-figure__amount,
+.ssa-legend {
+  font-variant-numeric: tabular-nums;
+}
+.ssa-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.ssa-figure__amount {
+  font-size: 2.75em;
+  line-height: 1.1;
+  font-weight: 700;
+}
+.ssa-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ssa-soft);
+  overflow: hidden;
+}
+.ssa-bar__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ssa-accent);
+  transition: width 0.3s ease;
+}
+.ssa-bar.ssa-low .ssa-bar__fill {
+  background: #d99a00;
+}
+.ssa-bar.ssa-over .ssa-bar__fill {
+  background: #d72c0d;
+}
+.ssa-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-size: 0.8em;
+  font-weight: 650;
+}
+.ssa-chip.ssa-low {
+  color: var(--ssa-low);
+  background: var(--ssa-low-bg);
+}
+.ssa-chip.ssa-over {
+  color: var(--ssa-over);
+  background: var(--ssa-over-bg);
+}
+.ssa-over-text {
+  color: var(--ssa-over);
+  font-size: 0.9em;
+}
+.ssa-accent-text {
+  color: var(--ssa-accent);
+  font-size: 0.9em;
+}
+.ssa-perks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.ssa-perk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--ssa-soft);
+  font-size: 0.9em;
+  font-weight: 550;
+}
+.ssa-perk__mark {
+  width: 14px;
+  height: 14px;
+  background: currentColor;
+  mask: center / contain no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+.ssa-perk--unlocked .ssa-perk__mark {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 7.5-2'/%3E%3C/svg%3E");
+}
+.ssa-history {
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--ssa-line);
+}
+.ssa-history__line {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--ssa-line);
+}
+.ssa-history__line:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.ssa-amount {
+  font-weight: 650;
+  white-space: nowrap;
+}
+.ssa-added {
+  color: var(--ssa-accent);
+}
+.ssa-note {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--ssa-soft);
+  font-size: 0.95em;
+}
+.ssa-pill {
+  position: fixed;
+  bottom: 16px;
+  z-index: 50;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--ssa-accent);
+  color: #fff;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+.ssa-pill--bottom-left {
+  left: 16px;
+}
+.ssa-pill--bottom-right {
+  right: 16px;
+}
+.ssa-pill:focus-visible {
+  outline: 2px solid var(--ssa-accent);
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .ssa-card {
+    padding: 18px;
+  }
+  .ssa-figure__amount {
+    font-size: 2.25em;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ssa-bar__fill {
+    transition: none;
+  }
+}

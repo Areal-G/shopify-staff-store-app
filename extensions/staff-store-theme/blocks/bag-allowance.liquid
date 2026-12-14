@@ -1,0 +1,26 @@
+{%- comment -%}
+  "Paid from your allowance" on the cart page: how much of the bag the allowance covers and what is left
+  after. Shown only to signed-in shoppers in a group with an allowance.
+{%- endcomment -%}
+{%- if customer -%}
+  <section
+    class="ssa ssa-bag"
+    data-staff-bag
+    data-root="{{ routes.root_url }}"
+    style="--ssa-accent: {{ block.settings.accent }};"
+    aria-live="polite"
+    hidden
+    {{ block.shopify_attributes }}
+  ></section>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Paid from your allowance",
+  "target": "section",
+  "templates": ["cart"],
+  "javascript": "staff-store.js",
+  "stylesheet": "staff-store.css",
+  "settings": [{ "type": "color", "id": "accent", "label": "Bar colour", "default": "#2f5d4b" }]
+}
+{% endschema %}

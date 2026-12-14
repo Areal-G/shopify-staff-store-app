@@ -1,0 +1,50 @@
+{%- comment -%}
+  App embed, on every page. On a product page it asks the app whether this shopper may buy the product and,
+  for rules set to "Hide Add to cart", hides the button and shows the rule's message instead (checkout
+  still blocks the cart as a backstop). It can also show a small "$177 to spend" pill to staff.
+{%- endcomment -%}
+<div
+  class="ssa ssa-embed"
+  data-staff-embed
+  data-root="{{ routes.root_url }}"
+  data-account="{{ routes.account_url }}"
+  data-pill="{% if customer and block.settings.show_pill %}{{ block.settings.pill_position }}{% endif %}"
+  {%- if template.name == 'product' and block.settings.hide_add_to_cart %}
+    data-product="{{ product.id }}"
+    data-title="{{ product.title | escape }}"
+    data-collections="{{ product.collections | map: 'id' | join: ',' }}"
+    data-tags="{% if customer %}{{ customer.tags | join: ',' | escape }}{% endif %}"
+  {%- endif %}
+  style="--ssa-accent: {{ block.settings.accent }};"
+  hidden
+></div>
+
+{% schema %}
+{
+  "name": "Staff Store",
+  "target": "body",
+  "javascript": "staff-store.js",
+  "stylesheet": "staff-store.css",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "hide_add_to_cart",
+      "label": "Hide Add to cart for staff-only products",
+      "info": "For access rules set to Hide Add to cart. Checkout still stops the cart if a theme shows the button anyway.",
+      "default": true
+    },
+    { "type": "checkbox", "id": "show_pill", "label": "Show what staff have left to spend", "default": true },
+    {
+      "type": "select",
+      "id": "pill_position",
+      "label": "Where the amount shows",
+      "options": [
+        { "value": "bottom-left", "label": "Bottom left" },
+        { "value": "bottom-right", "label": "Bottom right" }
+      ],
+      "default": "bottom-left"
+    },
+    { "type": "color", "id": "accent", "label": "Colour", "default": "#2f5d4b" }
+  ]
+}
+{% endschema %}

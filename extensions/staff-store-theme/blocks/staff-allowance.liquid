@@ -1,0 +1,32 @@
+{%- comment -%}
+  "My staff allowance" on the customer account page: what is left, the limits, and recent orders and
+  top-ups. The app proxy answers only for the signed-in shopper, and only if they are in a group.
+{%- endcomment -%}
+{%- if customer -%}
+  <section
+    class="ssa ssa-card"
+    data-staff-allowance
+    data-root="{{ routes.root_url }}"
+    data-heading="{{ block.settings.heading | escape }}"
+    data-history="{{ block.settings.show_history }}"
+    style="--ssa-accent: {{ block.settings.accent }};"
+    aria-live="polite"
+    hidden
+    {{ block.shopify_attributes }}
+  ></section>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "My staff allowance",
+  "target": "section",
+  "templates": ["customers/account"],
+  "javascript": "staff-store.js",
+  "stylesheet": "staff-store.css",
+  "settings": [
+    { "type": "text", "id": "heading", "label": "Heading", "default": "My staff allowance" },
+    { "type": "checkbox", "id": "show_history", "label": "Show recent orders and top-ups", "default": true },
+    { "type": "color", "id": "accent", "label": "Bar colour", "default": "#2f5d4b" }
+  ]
+}
+{% endschema %}
