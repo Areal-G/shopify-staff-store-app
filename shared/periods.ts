@@ -12,7 +12,8 @@ export const NEVER_KEY = 'all';
 
 const LOCAL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Short month names, January first. */
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 export interface LocalDate {
   year: number;

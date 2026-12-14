@@ -1,6 +1,7 @@
 // Balances, top-ups, store credit and the allowance snapshot each customer carries for the Function.
 
 import { Prisma, type Employee, type Group, type LedgerKind, type Shop } from '@prisma/client';
+import { isUniqueViolation } from './unique-violation.server';
 import prisma from '../db.server';
 import { ALLOWANCE_KEY, METAFIELD_NAMESPACE, type AllowanceSnapshot } from '../../shared/function-config';
 import { formatMinorPlain } from '../../shared/money';
@@ -182,10 +183,6 @@ export async function pushSnapshotsQuietly(shop: Shop, admin: AdminClient | null
     console.error('[allowance] could not update the checkout snapshot', error);
     await prisma.shop.update({ where: { domain: shop.domain }, data: { snapshotsFailedAt: new Date() } });
   }
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
 async function runStoreCredit(

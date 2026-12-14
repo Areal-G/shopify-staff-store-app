@@ -4,7 +4,7 @@
 // provider and register it with setEmailSender at startup.
 
 import type { EmailKind, Employee, Shop } from '@prisma/client';
-import { Prisma } from '@prisma/client';
+import { isUniqueViolation } from './unique-violation.server';
 import prisma from '../db.server';
 import { formatMinorPlain } from '../../shared/money';
 import { personName } from '../lib/format';
@@ -77,7 +77,7 @@ export async function queueEmail(
       return message.id;
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false;
+    if (isUniqueViolation(error)) return false;
     throw error;
   }
   await deliver(id);

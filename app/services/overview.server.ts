@@ -3,14 +3,12 @@
 
 import { Prisma, type Shop } from '@prisma/client';
 import prisma from '../db.server';
-import { formatLocalDate, periodLabel, type Period } from '../../shared/periods';
+import { formatLocalDate, MONTHS, periodLabel, type Period } from '../../shared/periods';
 import { balanceTotal, isLowBalance, netSpent } from '../lib/allowance';
 import { daysUntil, localDateAt, periodWindowAt, startOfLocalDay, type PeriodWindow } from '../lib/time-zones';
 import { balancesFor, needsSettling } from './allowances.server';
 import { GROUP_ORDER } from './membership.server';
 import { ruleCollectionTitles } from '../lib/rule-collections';
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export interface GroupUsage {
   id: string;

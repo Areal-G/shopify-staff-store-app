@@ -3,6 +3,7 @@
 // its effect, so Shopify's retries and duplicate deliveries change nothing the second time.
 
 import { Prisma, type Shop } from '@prisma/client';
+import { isUniqueViolation } from './unique-violation.server';
 import prisma from '../db.server';
 import { decimalToMinor, formatMinorPlain } from '../../shared/money';
 import { periodLabel } from '../../shared/periods';
@@ -53,7 +54,7 @@ export async function processOnce(
 
 /** Our own delivery row, or a ledger entry that another delivery of the same order already wrote. */
 function isDuplicateDelivery(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
+  if (!isUniqueViolation(error)) return false;
   const meta = (error.meta ?? {}) as { modelName?: unknown; target?: unknown };
   const target = Array.isArray(meta.target) ? meta.target.map(String) : [];
   if (meta.modelName === 'WebhookDelivery') return true;

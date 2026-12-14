@@ -1,6 +1,7 @@
 // Formatting for the admin pages. Dates show in the shop's time zone, since that is where periods start.
 
 import { formatMinorPlain } from '../../shared/money';
+import { MONTHS } from '../../shared/periods';
 
 export const money = formatMinorPlain;
 
@@ -91,12 +92,10 @@ export function shortDateTime(value: Date | string, timeZone: string): string {
   return `${shortDate(value, timeZone)}, ${time(value, timeZone)}`;
 }
 
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 /** A local date ("2026-12-31") as "Dec 31", or "Dec 31, 2026" with the year. */
 export function localDay(value: string, withYear = false): string {
   const [year, month, day] = value.split('-').map(Number) as [number, number, number];
-  const text = `${MONTH_NAMES[month - 1] ?? ''} ${String(day)}`;
+  const text = `${MONTHS[month - 1] ?? ''} ${String(day)}`;
   return withYear ? `${text}, ${String(year)}` : text;
 }
 

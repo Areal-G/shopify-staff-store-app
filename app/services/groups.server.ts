@@ -2,6 +2,7 @@
 // the checkout validation; allowance changes also refresh the snapshots on the group's customers.
 
 import { Prisma, type Group, type Shop } from '@prisma/client';
+import { isUniqueViolation } from './unique-violation.server';
 import prisma from '../db.server';
 import { formatMinorPlain } from '../../shared/money';
 import type { FieldErrors, GroupInput, RuleInput } from '../lib/forms';
@@ -24,7 +25,7 @@ export type SaveResult<T> =
 class NotFoundError extends Error {}
 
 function uniqueField(error: unknown): string | null {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return null;
+  if (!isUniqueViolation(error)) return null;
   const target = (error.meta as { target?: unknown } | undefined)?.target;
   return Array.isArray(target) && target.includes('customerTag') ? 'customerTag' : 'name';
 }

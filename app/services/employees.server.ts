@@ -2,6 +2,7 @@
 
 import type { Shop } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import { isUniqueViolation } from './unique-violation.server';
 import prisma from '../db.server';
 import type { EmployeeRow } from '../lib/employee-csv';
 import { AdminApiError, type AdminClient } from './admin-client.server';
@@ -519,8 +520,4 @@ class RowError extends Error {}
 
 function errorCode(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : undefined;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
 }
