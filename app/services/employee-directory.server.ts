@@ -13,12 +13,10 @@ import { audit } from './audit.server';
 import { removeAccess } from './employees.server';
 import { reassignEmployees, tagsForGroup } from './membership.server';
 
-import { DIRECTORY_PAGE_SIZE, type DirectorySort, type DirectoryTab } from '../lib/directory';
+import { DIRECTORY_PAGE_SIZE, type DirectoryFlag, type DirectorySort, type DirectoryTab } from '../lib/directory';
 
 /** Someone who joined their group this week and has not ordered yet is "New". */
 const NEW_FOR_MS = 7 * 86_400_000;
-
-export type DirectoryFlag = 'low' | 'new' | 'noaccount' | 'removed' | 'ok';
 
 export interface DirectoryRow {
   id: string;

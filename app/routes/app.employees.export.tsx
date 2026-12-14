@@ -3,10 +3,8 @@ import { minorToDecimal } from '../../shared/money';
 import { csvDownload, toCsv } from '../lib/export';
 import { requireAdmin } from '../services/context.server';
 import { employeeDirectory } from '../services/employee-directory.server';
-import { DIRECTORY_SORTS, DIRECTORY_TABS } from '../lib/directory';
+import { DIRECTORY_SORTS, DIRECTORY_TABS, FLAG_LABEL } from '../lib/directory';
 import { oneOf } from '../lib/params';
-
-const STATUS = { low: 'Low', new: 'New', noaccount: 'No store account', removed: 'Removed', ok: 'Has access' } as const;
 
 // The Employees list as a CSV, with the same tab, search, group and sort as the page.
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -29,7 +27,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       money(row.leftCents),
       money(row.totalCents),
       row.lastOrderAt ? row.lastOrderAt.toISOString().slice(0, 10) : '',
-      STATUS[row.flag],
+      FLAG_LABEL[row.flag],
     ]),
   );
   return csvDownload(body, 'employees.csv');

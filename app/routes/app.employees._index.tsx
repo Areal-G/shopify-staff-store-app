@@ -13,6 +13,7 @@ import {
   PageHeader,
   TabLinks,
   usageTone,
+  type Tone,
 } from '../components/ui';
 import { initials, moneyShort, plural, shortDate } from '../lib/format';
 import { decimalToMinor } from '../../shared/money';
@@ -25,7 +26,7 @@ import {
   employeeDirectory,
   moveToGroup,
 } from '../services/employee-directory.server';
-import { DIRECTORY_SORTS, DIRECTORY_TABS, type DirectorySort } from '../lib/directory';
+import { DIRECTORY_SORTS, DIRECTORY_TABS, FLAG_LABEL, type DirectoryFlag, type DirectorySort } from '../lib/directory';
 import { oneOf } from '../lib/params';
 import { listGroups } from '../services/groups.server';
 
@@ -105,19 +106,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   return data({ toast: 'Nothing to do', isError: true });
 };
 
-function StatusChip({ flag }: { flag: string }) {
-  switch (flag) {
-    case 'low':
-      return <Chip tone="warn">Low</Chip>;
-    case 'new':
-      return <Chip tone="info">New</Chip>;
-    case 'noaccount':
-      return <Chip tone="bad">No store account</Chip>;
-    case 'removed':
-      return <Chip>Removed</Chip>;
-    default:
-      return <Chip tone="ok">Has access</Chip>;
-  }
+/** Removed people get a plain chip. */
+const FLAG_TONE: Record<DirectoryFlag, Tone | undefined> = {
+  low: 'warn',
+  new: 'info',
+  noaccount: 'bad',
+  removed: undefined,
+  ok: 'ok',
+};
+
+function StatusChip({ flag }: { flag: DirectoryFlag }) {
+  return <Chip tone={FLAG_TONE[flag]}>{FLAG_LABEL[flag]}</Chip>;
 }
 
 export default function Employees() {
