@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/prefer-promise-reject-errors -- shopify-app-react-router rejects with a Response, and these tests do the same. */
 import { describe, expect, it } from 'vitest';
 import {
   AdminApiError,
@@ -171,6 +172,61 @@ describe('shopifyTransport', () => {
       body: { errors: [{ extensions: { code: 'THROTTLED' } }] },
     });
     await expect(transport(new TypeError('fetch failed'))('query A { shop { id } }')).rejects.toThrow('fetch failed');
+  });
+
+  it('maps the Response that shopify-app-react-router throws on HTTP errors', async () => {
+    const thrown = (response: Response) => shopifyTransport(() => Promise.reject(response));
+    await expect(
+      thrown(new Response('{"errors":"Exceeded 2 calls per second"}', { status: 429 }))('query A { shop { id } }'),
+    ).resolves.toMatchObject({ status: 429, retryAfterSeconds: null });
+    await expect(
+      thrown(new Response('', { status: 429, headers: { 'Retry-After': '3' } }))('query A { shop { id } }'),
+    ).resolves.toMatchObject({ status: 429, retryAfterSeconds: 3 });
+    await expect(thrown(new Response('oops', { status: 503 }))('query A { shop { id } }')).resolves.toEqual({
+      status: 503,
+      retryAfterSeconds: null,
+      body: undefined,
+    });
+  });
+
+  it('passes 401 and redirects through untouched, without retrying them', async () => {
+    const unauthorized = new Response(null, {
+      status: 401,
+      headers: { 'X-Shopify-Retry-Invalid-Session-Request': '1' },
+    });
+    let calls = 0;
+    const client = createAdminClient(
+      shopifyTransport(() => {
+        calls++;
+        return Promise.reject(unauthorized);
+      }),
+      { sleep: () => Promise.resolve() },
+    );
+    await expect(client.request('query A { shop { id } }')).rejects.toBe(unauthorized);
+    expect(calls).toBe(1);
+  });
+
+  it('retries a 5xx Response on a read, and reports a money mutation as outcome unknown', async () => {
+    let calls = 0;
+    const flaky = shopifyTransport(() => {
+      calls++;
+      return calls === 1
+        ? Promise.reject(new Response('', { status: 502 }))
+        : Promise.resolve(new Response(JSON.stringify({ data: { ok: true } })));
+    });
+    const client = createAdminClient(flaky, { sleep: () => Promise.resolve() });
+    await expect(client.request('query A { shop { id } }')).resolves.toEqual({ ok: true });
+    expect(calls).toBe(2);
+
+    const failing = createAdminClient(
+      shopifyTransport(() => Promise.reject(new Response('', { status: 502 }))),
+      { sleep: () => Promise.resolve() },
+    );
+    const error = await failing
+      .request('mutation Credit { x }', {}, { retry: 'throttle-only' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AdminApiError);
+    expect((error as AdminApiError).outcomeUnknown).toBe(true);
   });
 
   it('reads a successful Response', async () => {

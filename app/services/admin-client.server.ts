@@ -117,6 +117,9 @@ export function createAdminClient(transport: AdminTransport, options: AdminClien
         try {
           result = await transport(query, variables);
         } catch (error) {
+          // A Response is the library asking React Router to answer the request itself (401 with the
+          // retry-session header, or a redirect to re-authenticate). Never retry or wrap it.
+          if (error instanceof Response) throw error;
           const message = error instanceof Error ? error.message : String(error);
           if (!retryUnsafe || attempt >= maxAttempts) {
             throw new AdminApiError(`${operation}: request failed (${message})`, 'network', attempt, error);
@@ -193,9 +196,11 @@ interface ShopifyLibraryError {
 }
 
 /**
- * Adapts `admin.graphql` from @shopify/shopify-app-react-router. That client returns a Response on success
- * and throws its own errors otherwise: HttpThrottlingError (429, with retryAfter), HttpInternalError (5xx),
- * HttpResponseError (other HTTP) and GraphqlQueryError (GraphQL errors, including THROTTLED, in `body`).
+ * Adapts `admin.graphql` from @shopify/shopify-app-react-router. That client returns a Response on success.
+ * On an HTTP error (429, 5xx, 401, other 4xx) it throws a Response with Shopify's status and body, so React
+ * Router can pass a 401 on to App Bridge. GraphQL errors, THROTTLED included, arrive as a GraphqlQueryError
+ * with the reply in `body`. The raw @shopify/shopify-api errors (`response.code`) are mapped too, for
+ * clients created outside a request.
  */
 export function shopifyTransport(
   graphql: (query: string, options?: { variables?: Record<string, unknown> }) => Promise<Response>,
@@ -205,6 +210,16 @@ export function shopifyTransport(
       const response = await graphql(query, { variables });
       return { status: response.status, body: (await response.json()) as GraphqlBody };
     } catch (error) {
+      if (error instanceof Response) {
+        // 401 and redirects belong to the framework: they make App Bridge fetch a new session token.
+        if (error.status === 401 || (error.status >= 300 && error.status < 400)) throw error;
+        const retryAfter = Number(error.headers.get('Retry-After'));
+        return {
+          status: error.status,
+          retryAfterSeconds: error.headers.has('Retry-After') && Number.isFinite(retryAfter) ? retryAfter : null,
+          body: await readGraphqlBody(error),
+        };
+      }
       const libraryError = error as ShopifyLibraryError;
       if (libraryError.body && typeof libraryError.body === 'object') {
         return { status: 200, body: libraryError.body };
@@ -217,4 +232,13 @@ export function shopifyTransport(
       throw error;
     }
   };
+}
+
+async function readGraphqlBody(response: Response): Promise<GraphqlBody | undefined> {
+  try {
+    const body: unknown = await response.json();
+    return body && typeof body === 'object' ? (body) : undefined;
+  } catch {
+    return undefined;
+  }
 }
