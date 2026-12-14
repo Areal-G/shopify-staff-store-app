@@ -202,7 +202,10 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const parsed = parseGroupForm(form, shop.currency);
   if (!parsed.ok) return data<ActionResult>({ errors: parsed.errors }, { status: 400 });
   const saved = await saveGroup(shop, admin, actor, id, parsed.data);
-  if (!saved.ok) return data<ActionResult>({ errors: saved.errors }, { status: 400 });
+  if (!saved.ok) {
+    if ('notFound' in saved) throw new Response('Group not found', { status: 404 });
+    return data<ActionResult>({ errors: saved.errors }, { status: 400 });
+  }
   return redirect(id ? `/app/groups/${id}?toast=group-saved` : `/app/groups?toast=group-created`);
 };
 

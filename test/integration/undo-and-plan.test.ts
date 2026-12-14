@@ -37,7 +37,7 @@ async function createGroup(values: Record<string, string> = {}) {
   const parsed = parseGroupForm(data, 'USD');
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
   const saved = await saveGroup(shop, admin, ACTOR, null, parsed.data);
-  if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
+  if (!saved.ok) throw new Error(JSON.stringify(saved));
   return saved.value;
 }
 

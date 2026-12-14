@@ -41,7 +41,7 @@ async function createGroup(values: Record<string, string> = {}) {
   );
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
   const saved = await saveGroup(shop, admin, ACTOR, null, parsed.data);
-  if (!saved.ok) throw new Error(JSON.stringify(saved.errors));
+  if (!saved.ok) throw new Error(JSON.stringify(saved));
   return saved.value;
 }
 
@@ -503,5 +503,20 @@ describe('allowances and store credit', () => {
     // No credit issued yet, so Shopify refuses the debit: the entry stays, marked FAILED, and does not count.
     expect(result).toMatchObject({ ok: true, storeCredit: 'FAILED' });
     expect((await balanceFor(shop, ana, NOW))?.summary.remainingCents).toBe(50000);
+  });
+});
+
+describe('saving a group or rule that is not there', () => {
+  it('says it was not found, and changes nothing', async () => {
+    const group = await createGroup();
+    const other = { ...shop, domain: 'other-shop.myshopify.com' };
+    const parsed = parseGroupForm(
+      form({ name: 'Renamed', customerTag: 'staff', priority: '20', period: 'QUARTER', allowance: '500.00' }),
+      'USD',
+    );
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
+    expect(await saveGroup(other, admin, ACTOR, group.id, parsed.data)).toEqual({ ok: false, notFound: true });
+    expect(await saveGroup(shop, admin, ACTOR, 'missing', parsed.data)).toEqual({ ok: false, notFound: true });
+    expect((await prisma.group.findUniqueOrThrow({ where: { id: group.id } })).name).toBe('Staff');
   });
 });

@@ -14,7 +14,14 @@ import { periodWindowAt } from '../lib/time-zones';
 import { PERIOD_UNIT } from '../../shared/periods';
 import { adoptTaggedCustomers, GROUP_ORDER, reassignEmployees } from './membership.server';
 
-export type SaveResult<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
+export type SaveResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; errors: FieldErrors }
+  /** The group or rule to change is not this shop's, or no longer exists. */
+  | { ok: false; notFound: true };
+
+/** Thrown inside a save's transaction to roll it back; the save turns it into `notFound`. */
+class NotFoundError extends Error {}
 
 function uniqueField(error: unknown): string | null {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return null;
@@ -114,7 +121,7 @@ export async function saveGroup(
     group = await prisma.$transaction(async (tx) => {
       if (id) {
         const existing = await tx.group.findFirst({ where: { id, shopDomain: shop.domain } });
-        if (!existing) throw new Response('Group not found', { status: 404 });
+        if (!existing) throw new NotFoundError('Group not found');
         if (existing.customerTag !== input.customerTag) {
           const members = await tx.employee.count({ where: { groupId: id } });
           if (members > 0) {
@@ -174,6 +181,7 @@ export async function saveGroup(
       return created;
     });
   } catch (error) {
+    if (error instanceof NotFoundError) return { ok: false, notFound: true };
     if (error instanceof FieldError) return { ok: false, errors: { [error.field]: error.message } };
     if (error instanceof ConfigTooLargeError) return { ok: false, errors: { form: error.message } };
     const field = uniqueField(error);
@@ -315,7 +323,7 @@ export async function saveRule(
       let saved;
       if (id) {
         const existing = await tx.accessRule.findFirst({ where: { id, shopDomain: shop.domain } });
-        if (!existing) throw new Response('Rule not found', { status: 404 });
+        if (!existing) throw new NotFoundError('Rule not found');
         saved = await tx.accessRule.update({ where: { id }, data });
         await audit(tx, shop.domain, {
           actor,
@@ -342,6 +350,7 @@ export async function saveRule(
       return saved.id;
     });
   } catch (error) {
+    if (error instanceof NotFoundError) return { ok: false, notFound: true };
     if (error instanceof ConfigTooLargeError) return { ok: false, errors: { form: error.message } };
     throw error;
   }

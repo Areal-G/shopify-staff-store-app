@@ -249,7 +249,7 @@ export async function seedDemoData(mode: 'seeded' | 'empty' | 'fresh', now = new
     shop = await enableCheckoutRules(shop, admin, ACTOR);
     for (const input of GROUPS) {
       const saved = await saveGroup(shop, admin, ACTOR, null, input);
-      if (!saved.ok) throw new Error(`Demo group ${input.name}: ${JSON.stringify(saved.errors)}`);
+      if (!saved.ok) throw new Error(`Demo group ${input.name}: ${JSON.stringify(saved)}`);
       groups.set(input.name, saved.value.id);
     }
     for (const { key, ...input } of RULES) {

@@ -80,7 +80,10 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const parsed = parseRuleForm(form, known);
   if (!parsed.ok) return data({ errors: parsed.errors, sent: sentValues(form) }, { status: 400 });
   const saved = await saveRule(shop, admin, actor, id, parsed.data);
-  if (!saved.ok) return data({ errors: saved.errors, sent: sentValues(form) }, { status: 400 });
+  if (!saved.ok) {
+    if ('notFound' in saved) throw new Response('Rule not found', { status: 404 });
+    return data({ errors: saved.errors, sent: sentValues(form) }, { status: 400 });
+  }
   return redirect(`/app/rules?toast=${id ? 'rule-saved' : 'rule-created'}`);
 };
 
