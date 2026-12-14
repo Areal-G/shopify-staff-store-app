@@ -201,6 +201,31 @@ describe('demo data', () => {
     ]);
   });
 
+  it('previews a cart in each checkout mode, and without a balance for store credit groups', async () => {
+    const now = new Date('2026-12-14T17:00:00Z');
+    vi.setSystemTime(now);
+    await resetDatabase();
+    await seedDemoData('seeded', now);
+    const admin = createAdminClient(demoAdminApi().transport);
+    const priya = await prisma.employee.findFirstOrThrow({ where: { email: 'priya.shah@mail.example' } });
+    const cart = new URLSearchParams(`who=${priya.id}&items=8001x4,8010x1`);
+    const preview = async (data: { enforcementMode?: 'WARN' | 'BLOCK'; validationEnabled?: boolean }) =>
+      buildPreview(await prisma.shop.update({ where: { domain: DEMO_SHOP_DOMAIN }, data }), admin, true, cart);
+
+    const warn = await preview({ enforcementMode: 'WARN' });
+    expect(warn.mode).toBe('WARN');
+    const block = await preview({ enforcementMode: 'BLOCK' });
+    expect(warn.problems).toEqual(block.problems);
+    expect(block.problems.length).toBeGreaterThan(0);
+    expect((await preview({ validationEnabled: false })).mode).toBe('OFF');
+
+    const ama = await prisma.employee.findFirstOrThrow({ where: { email: 'ama.mensah@fernhill.example' } });
+    const shop = await prisma.shop.update({ where: { domain: DEMO_SHOP_DOMAIN }, data: { validationEnabled: true } });
+    const credit = await buildPreview(shop, admin, true, new URLSearchParams(`who=${ama.id}&items=8010x1`));
+    expect(credit.leftAfter).toBeNull();
+    expect(credit.cap).not.toBeNull();
+  });
+
   it('groups the audit log by day and offers Undo only while a top-up can be undone', async () => {
     const now = new Date('2026-12-14T17:00:00Z');
     vi.setSystemTime(now);

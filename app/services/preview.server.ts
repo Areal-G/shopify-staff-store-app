@@ -21,7 +21,7 @@ import { localDateAt } from '../lib/time-zones';
 import type { AdminClient } from './admin-client.server';
 import { searchProducts, type ProductSummary } from './admin-operations.server';
 import { balanceFor } from './allowances.server';
-import { markPreviewTried } from './settings.server';
+import { currentMode, markPreviewTried } from './settings.server';
 import { currentFunctionConfig } from './sync.server';
 
 /** Who is shopping: an employee's id, a signed-in customer without a group, or a guest. */
@@ -163,7 +163,7 @@ export async function buildPreview(shop: Shop, admin: AdminClient, demo: boolean
   const left = summary?.remainingCents ?? null;
 
   return {
-    mode: shop.validationEnabled ? shop.enforcementMode : 'OFF',
+    mode: currentMode(shop),
     who,
     find,
     items,

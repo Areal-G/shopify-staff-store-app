@@ -18,7 +18,7 @@ import { saveGroup, saveRule } from '../../app/services/groups.server';
 import { runSettingsAction, settingsView } from '../../app/services/settings-page.server';
 import { currentMode, saveSettings, setupSteps, showSetupGuide } from '../../app/services/settings.server';
 import { enableCheckoutRules } from '../../app/services/sync.server';
-import { handleCheckoutUpdated, handleOrderCreated } from '../../app/services/webhooks.server';
+import { handleCheckoutUpdated, handleOrderCancelled, handleOrderCreated } from '../../app/services/webhooks.server';
 import { ACTOR, freshShop, prisma } from '../support/db';
 
 const ANA = 'gid://shopify/Customer/7001';
@@ -297,6 +297,15 @@ describe('orders per period', () => {
     expect(readAllowanceSnapshot(shopify.metafield(ANA, 'allowance'))).toMatchObject({
       orders: 2,
       remainingCents: 46000,
+    });
+    await handleOrderCancelled(
+      { id: 'c-3', shop: shop.domain, topic: 'orders/cancelled' },
+      orderPayload(1003, '20.00', []),
+      admin,
+    );
+    expect(readAllowanceSnapshot(shopify.metafield(ANA, 'allowance'))).toMatchObject({
+      orders: 1,
+      remainingCents: 48000,
     });
   });
 
@@ -581,12 +590,22 @@ describe('emails', () => {
     });
   });
 
-  it('queues a low-balance email after an order leaves less than 10%', async () => {
+  it('queues a low-balance email once an order leaves less than 10%, and only once', async () => {
+    await createGroup();
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    await handleOrderCreated(delivery('o-7'), orderPayload(1007, '450.00', []), admin);
+    expect(await prisma.emailMessage.count({ where: { kind: 'LOW_BALANCE' } })).toBe(0);
+    await handleOrderCreated(delivery('o-8'), orderPayload(1008, '0.01', []), admin);
+    await handleOrderCreated(delivery('o-9'), orderPayload(1009, '10.00', []), admin);
+    expect(await prisma.emailMessage.count({ where: { kind: 'LOW_BALANCE' } })).toBe(1);
+  });
+
+  it('queues no low-balance email when the switch is off', async () => {
+    await settings({ lowBalanceEmail: '' });
     await createGroup();
     await importCsv('email,group\nana.silva@fernhill.example,Staff');
     await handleOrderCreated(delivery('o-7'), orderPayload(1007, '460.00', []), admin);
-    await handleOrderCreated(delivery('o-8'), orderPayload(1008, '10.00', []), admin);
-    expect(await prisma.emailMessage.count({ where: { kind: 'LOW_BALANCE' } })).toBe(1);
+    expect(await prisma.emailMessage.count({ where: { kind: 'LOW_BALANCE' } })).toBe(0);
   });
 
   it('emails new people from an import when asked', async () => {
