@@ -126,6 +126,13 @@ describe('balances', () => {
     expect(
       isLowBalance(summarizeAllowance(50000, [{ kind: 'SPEND', amountCents: -40000, storeCreditStatus: null }])),
     ).toBe(false);
+    // Exactly 10% left is not low; one cent less is.
+    expect(
+      isLowBalance(summarizeAllowance(50000, [{ kind: 'SPEND', amountCents: -45000, storeCreditStatus: null }])),
+    ).toBe(false);
+    expect(
+      isLowBalance(summarizeAllowance(50000, [{ kind: 'SPEND', amountCents: -45001, storeCreditStatus: null }])),
+    ).toBe(true);
   });
 
   it('can leave cancelled orders out of the balance', () => {

@@ -421,14 +421,13 @@ describe('allowances and store credit', () => {
 
   it('refuses zero, negative top-ups and employees without an allowance', async () => {
     const ana = await staffWithAna();
-    const result = await addManualEntry(shop, admin, ACTOR, {
-      employeeId: ana.id,
-      kind: 'TOP_UP',
-      amountCents: -100,
-      note: '',
-      idempotencyKey: 'k2',
-    });
-    expect(result.ok).toBe(false);
+    const topUp = (amountCents: number, idempotencyKey: string) =>
+      addManualEntry(shop, admin, ACTOR, { employeeId: ana.id, kind: 'TOP_UP', amountCents, note: '', idempotencyKey });
+    expect((await topUp(-100, 'k2')).ok).toBe(false);
+    expect((await topUp(0, 'k3')).ok).toBe(false);
+    await prisma.group.update({ where: { id: ana.groupId ?? '' }, data: { allowanceCents: null } });
+    expect((await topUp(2500, 'k4')).ok).toBe(false);
+    expect(await prisma.ledgerEntry.count()).toBe(0);
   });
 
   it('issues the period allowance as store credit once, expiring at the end of the period', async () => {
