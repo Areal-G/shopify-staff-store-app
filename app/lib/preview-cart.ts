@@ -2,7 +2,7 @@
 // Pure functions, so the page and the tests read the same rules.
 
 import type { Problem } from '../../extensions/staff-store-validation/src/engine';
-import { money } from './format';
+import { money, plural } from './format';
 
 /** A preview cart can hold this many different products. */
 export const MAX_PREVIEW_LINES = 12;
@@ -139,8 +139,8 @@ export function explainProblem(problem: Problem, context: ExplainContext): Probl
       };
     case 'collectionPerOrder':
       return {
-        summary: `The cart has ${String(problem.actual ?? 0)} items from ${context.ruleName}; the limit is ${String(problem.limit ?? 0)} an order.`,
-        fix: `keep it to ${String(problem.limit ?? 0)} items from ${context.ruleName}`,
+        summary: `The cart has ${plural(problem.actual ?? 0, 'item')} from ${context.ruleName}; the limit is ${String(problem.limit ?? 0)} an order.`,
+        fix: `keep it to ${plural(problem.limit ?? 0, 'item')} from ${context.ruleName}`,
         lineNote: `Up to ${String(problem.limit ?? 0)} from ${context.ruleName} an order`,
         apply: null,
       };
@@ -167,7 +167,7 @@ export function explainProblem(problem: Problem, context: ExplainContext): Probl
       };
     case 'ordersPerPeriod':
       return {
-        summary: `${context.shopperName} has placed the ${String(problem.limit ?? 0)} orders ${group} allows this period.`,
+        summary: `${context.shopperName} has placed the ${plural(problem.limit ?? 0, 'order')} ${group} allows this period.`,
         fix: 'wait for the next period',
         lineNote: null,
         apply: null,

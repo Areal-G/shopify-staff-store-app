@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MESSAGE_KEYS } from '../../shared/messages';
 import type { Problem } from '../../extensions/staff-store-validation/src/engine';
 import {
   explainProblem,
@@ -92,23 +93,78 @@ describe('fixing the cart', () => {
     expect(explainProblem(allowance, still).fix).toBe('remove items worth $260.00, or top up Priya');
   });
 
-  it('has a sentence for every kind of problem', () => {
-    const kinds: Problem['kind'][] = [
-      'orderCap',
-      'quantity',
-      'allowance',
-      'allowanceUsed',
-      'ordersPerPeriod',
-      'collectionPerOrder',
-      'notAllowed',
-      'signIn',
-      'currency',
-      'unavailable',
-    ];
-    for (const kind of kinds) {
-      const explained = explainProblem({ kind, message: 'Message', lines: [], limit: 1, actual: 2 }, CONTEXT);
-      expect(explained.summary.length).toBeGreaterThan(5);
-      expect(explained.fix.length).toBeGreaterThan(3);
-    }
+  it('has a sentence and a fix for every kind of problem', () => {
+    // From the message keys, so a new kind of checkout message cannot be left without a sentence.
+    const kinds: Problem['kind'][] = [...MESSAGE_KEYS, 'currency', 'unavailable'];
+    const explained = Object.fromEntries(
+      kinds.map((kind) => [
+        kind,
+        explainProblem({ kind, message: 'Message', lines: [], limit: 1, actual: 2 }, CONTEXT),
+      ]),
+    );
+    expect(explained).toMatchInlineSnapshot(`
+      {
+        "allowance": {
+          "apply": null,
+          "fix": "remove items worth $0.01, or top up Priya",
+          "lineNote": null,
+          "summary": "The order is $0.02, and $0.01 of the allowance is left.",
+        },
+        "allowanceUsed": {
+          "apply": null,
+          "fix": "top up Priya, or wait for the reset",
+          "lineNote": null,
+          "summary": "Priya has used the whole allowance for this period.",
+        },
+        "collectionPerOrder": {
+          "apply": null,
+          "fix": "keep it to 1 item from Wholesale Packs",
+          "lineNote": "Up to 1 from Wholesale Packs an order",
+          "summary": "The cart has 2 items from Wholesale Packs; the limit is 1 an order.",
+        },
+        "currency": {
+          "apply": null,
+          "fix": "switch the store currency",
+          "lineNote": null,
+          "summary": "Message",
+        },
+        "notAllowed": {
+          "apply": null,
+          "fix": "remove it",
+          "lineNote": "Only Trade gold can buy this",
+          "summary": "A product is only for Trade gold.",
+        },
+        "orderCap": {
+          "apply": null,
+          "fix": "remove items worth $0.01",
+          "lineNote": null,
+          "summary": "The order is $0.02. Staff orders can be up to $0.01.",
+        },
+        "ordersPerPeriod": {
+          "apply": null,
+          "fix": "wait for the next period",
+          "lineNote": null,
+          "summary": "Priya has placed the 1 order Staff allows this period.",
+        },
+        "quantity": {
+          "apply": null,
+          "fix": "lower the quantity to 1",
+          "lineNote": "Staff can buy up to 1",
+          "summary": "A product ×2 is over the Staff limit of 1 per product.",
+        },
+        "signIn": {
+          "apply": null,
+          "fix": "sign in as someone who can buy it, or remove it",
+          "lineNote": "Only Trade gold can buy this",
+          "summary": "A product is only for Trade gold, and the shopper is not signed in.",
+        },
+        "unavailable": {
+          "apply": null,
+          "fix": "sync the checkout rules in Settings",
+          "lineNote": null,
+          "summary": "The checkout rules could not be read, so checkout stops every cart.",
+        },
+      }
+    `);
   });
 });
