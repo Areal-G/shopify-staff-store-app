@@ -453,9 +453,41 @@ describe('allowances and store credit', () => {
     // Until a person checks Shopify, running it again does not issue a second credit.
     expect(await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW)).toMatchObject({ issued: 0 });
     const entry = await prisma.ledgerEntry.findFirstOrThrow({ where: { storeCreditStatus: 'UNKNOWN' } });
-    expect(await resolveUnknownStoreCredit(shop, ACTOR, entry.id, 'FAILED')).toBe(true);
+    expect(await resolveUnknownStoreCredit(shop, admin, ACTOR, entry.id, 'FAILED')).toBe(true);
+    // Settled once: a second press (or a second person) changes nothing.
+    expect(await resolveUnknownStoreCredit(shop, admin, ACTOR, entry.id, 'ISSUED')).toBe(false);
     expect(await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW)).toMatchObject({ issued: 1 });
     expect(fake.storeCreditBalance(ANA)).toBe(50000);
+  });
+
+  it('leaves a store credit entry that may still be waiting for Shopify alone', async () => {
+    const ana = await staffWithAna({ issueStoreCredit: 'on' });
+    const pending = await prisma.ledgerEntry.create({
+      data: {
+        shopDomain: shop.domain,
+        employeeId: ana.id,
+        periodKey: '2026-Q4',
+        kind: 'CREDIT_ISSUED',
+        amountCents: 50000,
+        currency: 'USD',
+        storeCreditStatus: 'PENDING',
+        actor: ACTOR,
+        idempotencyKey: 'credit:pending',
+      },
+    });
+    const soon = new Date(pending.createdAt.getTime() + 60_000);
+    expect(await resolveUnknownStoreCredit(shop, admin, ACTOR, pending.id, 'FAILED', soon)).toBe(false);
+    const later = new Date(pending.createdAt.getTime() + 11 * 60_000);
+    expect(await resolveUnknownStoreCredit(shop, admin, ACTOR, pending.id, 'FAILED', later)).toBe(true);
+  });
+
+  it('refuses to settle an entry from another shop', async () => {
+    const ana = await staffWithAna({ issueStoreCredit: 'on' });
+    fake.failNext('http-500');
+    await issueGroupStoreCredit(shop, admin, ACTOR, ana.groupId ?? '', NOW);
+    const entry = await prisma.ledgerEntry.findFirstOrThrow({ where: { storeCreditStatus: 'UNKNOWN' } });
+    const other = { ...shop, domain: 'other.myshopify.com' };
+    expect(await resolveUnknownStoreCredit(other, admin, ACTOR, entry.id, 'FAILED')).toBe(false);
   });
 
   it('debits store credit for a negative adjustment, and records Shopify refusing it', async () => {

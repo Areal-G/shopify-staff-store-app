@@ -5,7 +5,13 @@ import { data, Form, useActionData, useLoaderData, useNavigation } from 'react-r
 import { dateTime, money, period, personName } from '../lib/format';
 import { parseEntryForm, type FieldErrors } from '../lib/forms';
 import { showToast } from '../lib/toast';
-import { addManualEntry, LEDGER_KIND_LABEL, resolveUnknownStoreCredit } from '../services/allowances.server';
+import {
+  addManualEntry,
+  LEDGER_KIND_LABEL,
+  needsSettling,
+  resolveUnknownStoreCredit,
+} from '../services/allowances.server';
+import { periodKeyLabel } from '../../shared/periods';
 import { requireAdmin } from '../services/context.server';
 import { getEmployee, removeAccess } from '../services/employees.server';
 
@@ -49,10 +55,11 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       when: dateTime(entry.createdAt, shop.timezone),
       kind: LEDGER_KIND_LABEL[entry.kind],
       amount: money(entry.amountCents, entry.currency),
-      periodKey: entry.periodKey,
+      period: periodKeyLabel(entry.periodKey),
       order: entry.orderName,
       note: entry.note,
       storeCredit: entry.storeCreditStatus,
+      settle: needsSettling(entry),
     })),
   };
 };
@@ -74,7 +81,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
     const outcome = form.get('outcome') === 'ISSUED' ? 'ISSUED' : 'FAILED';
     const value = form.get('entryId');
     const entryId = typeof value === 'string' ? value : '';
-    const done = await resolveUnknownStoreCredit(shop, actor, entryId, outcome);
+    const done = await resolveUnknownStoreCredit(shop, admin, actor, entryId, outcome);
     return data<Result>({ toast: done ? 'Store credit entry updated' : 'That entry was already settled' });
   }
 
@@ -130,7 +137,7 @@ export default function EmployeePage() {
                   <s-text type="strong">{balance.allowance}</s-text>
                 </s-stack>
                 <s-stack gap="small-500">
-                  <s-text color="subdued">Top-ups</s-text>
+                  <s-text color="subdued">Top-ups and corrections</s-text>
                   <s-text type="strong">{balance.topUps}</s-text>
                 </s-stack>
                 <s-stack gap="small-500">
@@ -176,7 +183,7 @@ export default function EmployeePage() {
                           </s-text>
                           {entry.note && <s-text color="subdued">{entry.note}</s-text>}
                           {entry.storeCredit && STORE_CREDIT_BADGE[entry.storeCredit]}
-                          {(entry.storeCredit === 'UNKNOWN' || entry.storeCredit === 'PENDING') && (
+                          {entry.settle && (
                             <s-stack direction="inline" gap="small-200">
                               {(['ISSUED', 'FAILED'] as const).map((outcome) => (
                                 <Form method="post" key={outcome}>
@@ -193,7 +200,7 @@ export default function EmployeePage() {
                         </s-stack>
                       </s-table-cell>
                       <s-table-cell>{entry.when}</s-table-cell>
-                      <s-table-cell>{entry.periodKey}</s-table-cell>
+                      <s-table-cell>{entry.period}</s-table-cell>
                       <s-table-cell>{entry.amount}</s-table-cell>
                     </s-table-row>
                   ))}

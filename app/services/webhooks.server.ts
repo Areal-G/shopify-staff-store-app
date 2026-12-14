@@ -5,6 +5,7 @@
 import { Prisma, type Shop } from '@prisma/client';
 import prisma from '../db.server';
 import { decimalToMinor, formatMinorPlain } from '../../shared/money';
+import { periodKeyLabel, periodLabel } from '../../shared/periods';
 import { normalizeTag } from '../lib/function-config-builder';
 import { periodWindowAt } from '../lib/time-zones';
 import type { AdminClient } from './admin-client.server';
@@ -149,7 +150,10 @@ export async function handleOrderCreated(
       action: 'order.recorded',
       subjectType: 'employee',
       subjectId: employee.id,
-      summary: `Order ${payload.name ?? order} used ${formatMinorPlain(subtotal.cents, subtotal.currency)} of ${employee.email ?? 'an employee'}'s ${window.key} allowance`,
+      summary:
+        employee.group.allowanceCents === null
+          ? `Order ${payload.name ?? order} (${formatMinorPlain(subtotal.cents, subtotal.currency)}) by ${employee.email ?? 'an employee'} counted for ${periodLabel(window.key, employee.group.period)}`
+          : `Order ${payload.name ?? order} used ${formatMinorPlain(subtotal.cents, subtotal.currency)} of ${employee.email ?? 'an employee'}'s ${periodLabel(window.key, employee.group.period)} allowance`,
       detail: { orderId: order, amountCents: subtotal.cents, periodKey: window.key },
     });
     touched.employeeId = employee.id;
@@ -195,7 +199,7 @@ export async function handleOrderCancelled(
       action: 'order.cancelled',
       subjectType: 'employee',
       subjectId: spend.employeeId,
-      summary: `Order ${spend.orderName ?? order} was cancelled; ${formatMinorPlain(-spend.amountCents, spend.currency)} went back to ${spend.employee.email ?? 'the employee'}'s ${spend.periodKey} allowance`,
+      summary: `Order ${spend.orderName ?? order} was cancelled; ${formatMinorPlain(-spend.amountCents, spend.currency)} went back to ${spend.employee.email ?? 'the employee'}'s ${periodKeyLabel(spend.periodKey)} allowance`,
     });
     touched.employeeId = spend.employeeId;
     return 'processed';

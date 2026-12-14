@@ -4,6 +4,7 @@ import { Prisma, type Employee, type Group, type LedgerKind, type Shop } from '@
 import prisma from '../db.server';
 import { ALLOWANCE_KEY, METAFIELD_NAMESPACE, type AllowanceSnapshot } from '../../shared/function-config';
 import { formatMinorPlain } from '../../shared/money';
+import { periodLabel } from '../../shared/periods';
 import { checkManualAmount, storeCreditToIssue, summarizeAllowance, type AllowanceSummary } from '../lib/allowance';
 import { periodWindowAt, type PeriodWindow } from '../lib/time-zones';
 import { AdminApiError, type AdminClient } from './admin-client.server';
@@ -156,19 +157,38 @@ async function runStoreCredit(
   entryId: string,
   call: () => Promise<{ accountId: string }>,
 ): Promise<{ status: 'ISSUED' | 'FAILED' | 'UNKNOWN'; message?: string }> {
+  // Only a PENDING entry is settled here: if a person already settled it by hand, their answer stands and
+  // the difference is logged for them to look at.
+  const settle = async (storeCreditStatus: 'ISSUED' | 'FAILED' | 'UNKNOWN', accountId?: string) => {
+    const updated = await prisma.ledgerEntry.updateMany({
+      where: { id: entryId, storeCreditStatus: 'PENDING' },
+      data: { storeCreditStatus, storeCreditAccountId: accountId },
+    });
+    if (updated.count === 0) {
+      console.warn(`[store-credit] entry ${entryId} was settled by hand before Shopify answered ${storeCreditStatus}`);
+    }
+  };
   try {
     const result = await call();
-    await prisma.ledgerEntry.update({
-      where: { id: entryId },
-      data: { storeCreditStatus: 'ISSUED', storeCreditAccountId: result.accountId },
-    });
+    await settle('ISSUED', result.accountId);
     return { status: 'ISSUED' };
   } catch (error) {
     const unknown = error instanceof AdminApiError ? error.outcomeUnknown : true;
     const status = unknown ? 'UNKNOWN' : 'FAILED';
-    await prisma.ledgerEntry.update({ where: { id: entryId }, data: { storeCreditStatus: status } });
+    await settle(status);
     return { status, message: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** A PENDING entry younger than this may still be waiting for Shopify (throttling retries), so it is left alone. */
+export const PENDING_SETTLE_AFTER_MS = 10 * 60 * 1000;
+
+/** Store credit entries a person needs to settle: no answer from Shopify, or stuck before asking. */
+export function needsSettling(entry: { storeCreditStatus: string | null; createdAt: Date }, now = new Date()) {
+  return (
+    entry.storeCreditStatus === 'UNKNOWN' ||
+    (entry.storeCreditStatus === 'PENDING' && now.getTime() - entry.createdAt.getTime() > PENDING_SETTLE_AFTER_MS)
+  );
 }
 
 export type ManualEntryResult =
@@ -205,7 +225,8 @@ export async function addManualEntry(
     return { ok: false, message: `${employee.group.name} has no allowance to top up` };
 
   const useStoreCredit = employee.group.issueStoreCredit && employee.customerId !== null;
-  const window = currentWindow(shop, employee.group, now);
+  const group = employee.group;
+  const window = currentWindow(shop, group, now);
   let entryId: string;
   try {
     entryId = await prisma.$transaction(async (tx) => {
@@ -229,7 +250,7 @@ export async function addManualEntry(
         action: input.kind === 'TOP_UP' ? 'employee.topped_up' : 'employee.adjusted',
         subjectType: 'employee',
         subjectId: employee.id,
-        summary: `${verb} ${employee.email ?? 'employee'} by ${formatMinorPlain(check.cents, shop.currency)} for ${window.key}`,
+        summary: `${verb} ${employee.email ?? 'employee'} by ${formatMinorPlain(check.cents, shop.currency)} for ${periodLabel(window.key, group.period)}`,
         detail: { amountCents: check.cents, periodKey: window.key, note: entry.note, storeCredit: useStoreCredit },
       });
       return entry.id;
@@ -349,7 +370,9 @@ export async function issueGroupStoreCredit(
     summary:
       `Issued ${formatMinorPlain(result.totalCents, shop.currency)} of store credit to ${result.issued} ` +
       `${group.name} employee${result.issued === 1 ? '' : 's'}` +
-      (result.failed.length ? `; ${result.failed.length} need attention` : ''),
+      (result.failed.length
+        ? `; ${String(result.failed.length)} ${result.failed.length === 1 ? 'needs' : 'need'} attention`
+        : ''),
     detail: {
       issued: result.issued,
       skipped: result.skipped,
@@ -363,16 +386,23 @@ export async function issueGroupStoreCredit(
 /** After checking Shopify by hand, a person settles an entry whose store credit outcome was unknown. */
 export async function resolveUnknownStoreCredit(
   shop: Shop,
+  admin: AdminClient,
   actor: string,
   entryId: string,
   outcome: 'ISSUED' | 'FAILED',
+  now = new Date(),
 ): Promise<boolean> {
   const entry = await prisma.ledgerEntry.findFirst({
     where: { id: entryId, shopDomain: shop.domain, storeCreditStatus: { in: ['UNKNOWN', 'PENDING'] } },
   });
-  if (!entry) return false;
-  await prisma.$transaction(async (tx) => {
-    await tx.ledgerEntry.update({ where: { id: entry.id }, data: { storeCreditStatus: outcome } });
+  if (!entry || !needsSettling(entry, now)) return false;
+  const settled = await prisma.$transaction(async (tx) => {
+    // Conditional, so two people pressing at once (or a late answer from Shopify) settle it once.
+    const updated = await tx.ledgerEntry.updateMany({
+      where: { id: entry.id, storeCreditStatus: entry.storeCreditStatus },
+      data: { storeCreditStatus: outcome },
+    });
+    if (updated.count === 0) return false;
     await audit(tx, shop.domain, {
       actor,
       action: 'store_credit.resolved',
@@ -380,8 +410,11 @@ export async function resolveUnknownStoreCredit(
       subjectId: entry.employeeId,
       summary: `Marked a ${formatMinorPlain(entry.amountCents, shop.currency)} store credit entry as ${outcome === 'ISSUED' ? 'issued' : 'not issued'}`,
     });
+    return true;
   });
-  return true;
+  // A failed top-up no longer counts, so the balance at checkout changes.
+  if (settled) await pushSnapshotsQuietly(shop, admin, { id: entry.employeeId });
+  return settled;
 }
 
 export const LEDGER_KIND_LABEL: Record<LedgerKind, string> = {

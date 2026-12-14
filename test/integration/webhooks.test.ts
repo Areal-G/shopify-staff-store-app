@@ -418,7 +418,7 @@ describe('shop/update', () => {
       enabled: true,
       blockOnFailure: true,
       metafields: new Map(),
-    } as never);
+    });
     await prisma.shop.update({ where: { domain: SHOP }, data: { validationId, validationEnabled: true } });
     const payload = { id: 1, currency: 'CAD', iana_timezone: 'America/Toronto' };
     expect(await deliver(shopUpdate, { topic: 'shop/update', shop: SHOP, payload })).toBe(200);

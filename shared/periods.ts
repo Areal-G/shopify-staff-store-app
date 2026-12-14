@@ -107,4 +107,10 @@ export function periodLabel(key: string, period: Period): string {
   }
 }
 
+/** The label for a stored period key whatever its period: "2026-Q4" -> "Q4 2026", "2026-12" -> "Dec 2026". */
+export function periodKeyLabel(key: string): string {
+  const period: Period = /-Q\d$/.test(key) ? 'QUARTER' : /-\d{2}$/.test(key) ? 'MONTH' : 'YEAR';
+  return periodLabel(key, period);
+}
+
 export const PERIOD_NOUN: Record<Period, string> = { MONTH: 'monthly', QUARTER: 'quarterly', YEAR: 'yearly' };
