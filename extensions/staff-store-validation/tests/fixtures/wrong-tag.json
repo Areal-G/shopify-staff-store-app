@@ -112,7 +112,7 @@
           "validationAdd": {
             "errors": [
               {
-                "message": "Staff Fleece is only available to staff customers.",
+                "message": "Staff Fleece is not available on your account.",
                 "target": "$.cart"
               }
             ]

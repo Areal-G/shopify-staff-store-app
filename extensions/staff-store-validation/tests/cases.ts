@@ -144,7 +144,7 @@ export const CASES: Case[] = [
     name: 'wrong-tag',
     description: 'A trade customer cannot buy staff uniforms',
     input: input({ subtotal: '60.00', customer: { tags: ['b2b-gold'] }, lines: [{ product: FLEECE, quantity: 1 }] }),
-    errors: ['Staff Fleece is only available to staff customers.'],
+    errors: ['Staff Fleece is not available on your account.'],
   },
   {
     name: 'custom-rule-message',
@@ -193,7 +193,7 @@ export const CASES: Case[] = [
       customer: { tags: ['staff'], allowance: snapshot(0) },
       lines: [{ product: MUG, quantity: 1 }],
     }),
-    errors: ['You have used your quarterly allowance. It renews at the start of the next period.'],
+    errors: ['You have used your quarterly allowance. It renews at the start of the next quarter.'],
   },
   {
     name: 'exactly-the-remaining-allowance',
@@ -238,7 +238,7 @@ export const CASES: Case[] = [
       ],
     }),
     errors: [
-      'Staff Fleece is only available to staff customers.',
+      'Staff Fleece is not available on your account.',
       'Wholesale packs are for trade accounts. Sign in with your trade account to buy Coffee Beans 12-Pack.',
     ],
   },
@@ -252,6 +252,57 @@ export const CASES: Case[] = [
       lines: [{ product: MUG, quantity: 1 }],
     }),
     errors: ['Staff orders must be paid in USD. Switch the store currency to continue.'],
+  },
+  {
+    name: 'snapshot-in-another-currency',
+    description: 'A balance written before the shop changed currency is ignored: the full allowance applies',
+    input: input({
+      subtotal: '250.00',
+      customer: { tags: ['staff'], allowance: { ...snapshot(0), currency: 'CAD' } },
+      lines: [{ product: MUG, quantity: 2 }],
+    }),
+    errors: [],
+  },
+  {
+    name: 'snapshot-from-another-group',
+    description: 'A balance written for another group is ignored, and that group is the one checked',
+    input: input({
+      subtotal: '600.00',
+      customer: { tags: ['staff'], allowance: snapshot(100000, '2026-Q4', 'managers') },
+      lines: [{ product: MUG, quantity: 2 }],
+    }),
+    errors: [
+      'Staff orders are limited to $300.00. This cart is $600.00.',
+      'This order ($600.00) is more than your remaining quarterly allowance ($500.00).',
+    ],
+  },
+  {
+    name: 'quantity-limit-in-another-currency',
+    description: 'A group with only a quantity limit has nothing to convert: a cart in EUR is checked as usual',
+    input: input({
+      subtotal: '75.00',
+      currency: 'EUR',
+      customer: { tags: ['b2b-gold'] },
+      lines: [{ product: COFFEE, quantity: 3 }],
+      config: {
+        ...CONFIG,
+        groups: [{ ...CONFIG.groups[0], maxQuantityPerProduct: 2, maxOrderValueCents: null }],
+      },
+    }),
+    errors: ['You can buy at most 2 of Coffee Beans 12-Pack per order (you have 3).'],
+  },
+  {
+    name: 'message-names-the-product-twice',
+    description: 'Every {product} in a custom message is replaced',
+    input: input({
+      subtotal: '40.00',
+      lines: [{ product: COFFEE, quantity: 1 }],
+      config: {
+        ...CONFIG,
+        rules: [{ ...CONFIG.rules[1], message: '{product} is for trade accounts. Ask us about {product}.' }],
+      },
+    }),
+    errors: ['Coffee Beans 12-Pack is for trade accounts. Ask us about Coffee Beans 12-Pack.'],
   },
   {
     name: 'regular-customer',

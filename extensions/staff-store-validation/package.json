@@ -24,7 +24,16 @@
       }
     },
     "config": {
-      "omitOperationSuffix": true
+      "omitOperationSuffix": true,
+      "scalars": {
+        "Date": "string",
+        "DateTime": "string",
+        "DateTimeWithoutTimezone": "string",
+        "Decimal": "string",
+        "Handle": "string",
+        "JSON": "unknown",
+        "TimeWithoutTimezone": "string"
+      }
     }
   }
 }

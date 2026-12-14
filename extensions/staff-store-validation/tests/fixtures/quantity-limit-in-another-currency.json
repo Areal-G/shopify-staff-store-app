@@ -1,0 +1,116 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "shop": {
+        "localTime": {
+          "date": "2026-12-14"
+        }
+      },
+      "validation": {
+        "config": {
+          "jsonValue": {
+            "v": 1,
+            "currency": "USD",
+            "groups": [
+              {
+                "tag": "b2b-gold",
+                "name": "B2B Gold",
+                "period": "MONTH",
+                "allowanceCents": null,
+                "maxQuantityPerProduct": 2,
+                "maxOrderValueCents": null
+              }
+            ],
+            "rules": [
+              {
+                "id": "rule-uniforms",
+                "name": "Staff uniforms",
+                "collectionIds": [
+                  "gid://shopify/Collection/101"
+                ],
+                "allowedTags": [
+                  "staff"
+                ],
+                "message": null
+              },
+              {
+                "id": "rule-wholesale",
+                "name": "Wholesale packs",
+                "collectionIds": [
+                  "gid://shopify/Collection/202"
+                ],
+                "allowedTags": [
+                  "b2b-gold",
+                  "staff"
+                ],
+                "message": "Wholesale packs are for trade accounts. Sign in with your trade account to buy {product}."
+              }
+            ]
+          }
+        }
+      },
+      "cart": {
+        "cost": {
+          "subtotalAmount": {
+            "amount": "75.00",
+            "currencyCode": "EUR"
+          }
+        },
+        "buyerIdentity": {
+          "customer": {
+            "id": "gid://shopify/Customer/9001",
+            "hasTags": [
+              {
+                "tag": "b2b-gold",
+                "hasTag": true
+              },
+              {
+                "tag": "staff",
+                "hasTag": false
+              }
+            ],
+            "allowance": null
+          }
+        },
+        "lines": [
+          {
+            "quantity": 3,
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "id": "gid://shopify/Product/2",
+                "title": "Coffee Beans 12-Pack",
+                "inCollections": [
+                  {
+                    "collectionId": "gid://shopify/Collection/101",
+                    "isMember": false
+                  },
+                  {
+                    "collectionId": "gid://shopify/Collection/202",
+                    "isMember": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "validationAdd": {
+            "errors": [
+              {
+                "message": "You can buy at most 2 of Coffee Beans 12-Pack per order (you have 3).",
+                "target": "$.cart"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

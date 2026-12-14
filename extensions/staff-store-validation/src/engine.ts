@@ -46,11 +46,6 @@ function hasAnyTag(customerTags: readonly string[], wanted: readonly string[]): 
   return wanted.some((tag) => customerTags.includes(tag));
 }
 
-function listTags(tags: readonly string[]): string {
-  if (tags.length <= 1) return tags.join('');
-  return `${tags.slice(0, -1).join(', ')} or ${tags[tags.length - 1] ?? ''}`;
-}
-
 /** The first group, in priority order, whose tag the customer carries. */
 export function groupFor(config: FunctionConfig, customerTags: readonly string[]): GroupConfig | null {
   return config.groups.find((group) => customerTags.includes(group.tag)) ?? null;
@@ -70,9 +65,10 @@ function accessErrors(config: FunctionConfig, cart: CartSnapshot): CheckoutError
     const rule = blocking[0];
     if (!rule) continue;
     reported.add(product.id);
-    if (rule.message) errors.push(error(rule.message.replace('{product}', product.title)));
+    // The default messages never name the tags: they are the store's internal labels, not words for shoppers.
+    if (rule.message) errors.push(error(rule.message.replaceAll('{product}', product.title)));
     else if (!cart.customer) errors.push(error(`Sign in with an eligible account to buy ${product.title}.`));
-    else errors.push(error(`${product.title} is only available to ${listTags(rule.allowedTags)} customers.`));
+    else errors.push(error(`${product.title} is not available on your account.`));
   }
   return errors;
 }
@@ -122,7 +118,7 @@ function limitErrors(group: GroupConfig, cart: CartSnapshot, subtotalCents: numb
       errors.push(
         error(
           remaining <= 0
-            ? `You have used your ${noun} allowance. It renews at the start of the next period.`
+            ? `You have used your ${noun} allowance. It renews at the start of the next ${group.period.toLowerCase()}.`
             : `This order (${formatMinorPlain(subtotalCents, currency)}) is more than your remaining ${noun} ` +
                 `allowance (${formatMinorPlain(remaining, currency)}).`,
         ),

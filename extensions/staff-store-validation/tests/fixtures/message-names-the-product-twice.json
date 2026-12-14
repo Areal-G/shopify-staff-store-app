@@ -1,0 +1,100 @@
+{
+  "payload": {
+    "export": "cart-validations-generate-run",
+    "target": "cart.validations.generate.run",
+    "input": {
+      "shop": {
+        "localTime": {
+          "date": "2026-12-14"
+        }
+      },
+      "validation": {
+        "config": {
+          "jsonValue": {
+            "v": 1,
+            "currency": "USD",
+            "groups": [
+              {
+                "tag": "b2b-gold",
+                "name": "B2B Gold",
+                "period": "MONTH",
+                "allowanceCents": null,
+                "maxQuantityPerProduct": 50,
+                "maxOrderValueCents": 500000
+              },
+              {
+                "tag": "staff",
+                "name": "Staff",
+                "period": "QUARTER",
+                "allowanceCents": 50000,
+                "maxQuantityPerProduct": 3,
+                "maxOrderValueCents": 30000
+              }
+            ],
+            "rules": [
+              {
+                "id": "rule-wholesale",
+                "name": "Wholesale packs",
+                "collectionIds": [
+                  "gid://shopify/Collection/202"
+                ],
+                "allowedTags": [
+                  "b2b-gold",
+                  "staff"
+                ],
+                "message": "{product} is for trade accounts. Ask us about {product}."
+              }
+            ]
+          }
+        }
+      },
+      "cart": {
+        "cost": {
+          "subtotalAmount": {
+            "amount": "40.00",
+            "currencyCode": "USD"
+          }
+        },
+        "buyerIdentity": {
+          "customer": null
+        },
+        "lines": [
+          {
+            "quantity": 1,
+            "merchandise": {
+              "__typename": "ProductVariant",
+              "product": {
+                "id": "gid://shopify/Product/2",
+                "title": "Coffee Beans 12-Pack",
+                "inCollections": [
+                  {
+                    "collectionId": "gid://shopify/Collection/101",
+                    "isMember": false
+                  },
+                  {
+                    "collectionId": "gid://shopify/Collection/202",
+                    "isMember": true
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "output": {
+      "operations": [
+        {
+          "validationAdd": {
+            "errors": [
+              {
+                "message": "Coffee Beans 12-Pack is for trade accounts. Ask us about Coffee Beans 12-Pack.",
+                "target": "$.cart"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

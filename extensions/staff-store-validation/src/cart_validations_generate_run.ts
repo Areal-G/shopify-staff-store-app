@@ -6,14 +6,14 @@ import { evaluateCart, type CartSnapshot } from './engine';
 export function toCartSnapshot(input: CartValidationsGenerateRunInput): CartSnapshot {
   const customer = input.cart.buyerIdentity?.customer;
   return {
-    localDate: input.shop.localTime.date as string,
+    localDate: input.shop.localTime.date,
     currency: input.cart.cost.subtotalAmount.currencyCode,
-    subtotal: String(input.cart.cost.subtotalAmount.amount),
+    subtotal: input.cart.cost.subtotalAmount.amount,
     customer: customer
       ? {
           id: customer.id,
           tags: customer.hasTags.filter((entry) => entry.hasTag).map((entry) => entry.tag),
-          allowance: (customer.allowance?.jsonValue as unknown) ?? null,
+          allowance: customer.allowance?.jsonValue ?? null,
         }
       : null,
     lines: input.cart.lines.map((line) => ({
@@ -33,7 +33,7 @@ export function toCartSnapshot(input: CartValidationsGenerateRunInput): CartSnap
 }
 
 export function cartValidationsGenerateRun(input: CartValidationsGenerateRunInput): CartValidationsGenerateRunResult {
-  const raw = (input.validation.config?.jsonValue as unknown) ?? null;
+  const raw = input.validation.config?.jsonValue ?? null;
   const config = raw === null ? null : readFunctionConfig(raw);
   const errors = evaluateCart(config, raw !== null && config === null, toCartSnapshot(input));
   return { operations: [{ validationAdd: { errors } }] };
