@@ -10,6 +10,7 @@ import { auditLogView } from '../../app/services/audit-log.server';
 import { bulkMessage, employeeDirectory, moveToGroup } from '../../app/services/employee-directory.server';
 import { exportAllData } from '../../app/services/data-export.server';
 import { buildPreview } from '../../app/services/preview.server';
+import { overviewPage } from '../../app/services/overview-page.server';
 import { attentionItems, groupUsage, periodInfo, spendingByMonth } from '../../app/services/overview.server';
 
 describe('demo data', () => {
@@ -80,6 +81,19 @@ describe('demo data', () => {
       'Priya Shah joined Staff because their customer got the tag staff',
       'Order #5002 cancelled: $96.50 back to Ben Okafor',
     ]);
+  });
+
+  it('sums only the groups on the overview’s period in "Spent this quarter", and names the others', async () => {
+    const now = new Date('2026-12-14T17:00:00Z');
+    vi.setSystemTime(now);
+    await resetDatabase();
+    await seedDemoData('seeded', now);
+    await prisma.group.updateMany({ where: { name: 'Managers' }, data: { period: 'MONTH' } });
+    const shop = await prisma.shop.findUniqueOrThrow({ where: { domain: DEMO_SHOP_DOMAIN } });
+    const page = await overviewPage(shop, true, now);
+    if (page.kind !== 'overview') throw new Error('expected the overview');
+    expect(page.period.this).toBe('this quarter');
+    expect(page.stats).toMatchObject({ spentCents: 298600, totalCents: 565000, otherPeriodGroups: ['Managers'] });
   });
 
   it('lists people like the Employees page and moves them between groups with their tags', async () => {

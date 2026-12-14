@@ -45,6 +45,9 @@ export async function overviewPage(shop: Shop, demo: boolean, now = new Date()) 
   ]);
 
   const tracked = groups.filter((group) => group.allowanceCents !== null && group.totalCents !== null);
+  // "Spent this quarter" adds up only the groups whose periods are quarters: a monthly group's month or a
+  // yearly group's year is a different span of time. Those groups are named under the card instead.
+  const inPeriod = tracked.filter((group) => group.period === period);
   const creditGroups = [...new Set(credit.map((entry) => entry.employee.group?.name).filter(Boolean))];
   // The chart stacks the biggest spender at the bottom in the darkest shade.
   const series = [...tracked]
@@ -70,8 +73,9 @@ export async function overviewPage(shop: Shop, demo: boolean, now = new Date()) 
       people: groups.reduce((sum, group) => sum + group.people, 0),
       groups: groups.length,
       withAllowance: tracked.reduce((sum, group) => sum + group.people, 0),
-      spentCents: tracked.reduce((sum, group) => sum + group.spentCents, 0),
-      totalCents: tracked.reduce((sum, group) => sum + (group.totalCents ?? 0), 0),
+      spentCents: inPeriod.reduce((sum, group) => sum + group.spentCents, 0),
+      totalCents: inPeriod.reduce((sum, group) => sum + (group.totalCents ?? 0), 0),
+      otherPeriodGroups: tracked.filter((group) => group.period !== period).map((group) => group.name),
       creditCents: credit.reduce((sum, entry) => sum + entry.amountCents, 0),
       creditPeople: new Set(credit.map((entry) => entry.employeeId)).size,
       creditGroup: creditGroups.length === 1 ? (creditGroups[0] ?? null) : null,

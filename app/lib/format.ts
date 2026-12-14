@@ -59,6 +59,12 @@ export function actorLabel(actor: string): string {
   return actor;
 }
 
+/** "Staff", "Staff and Managers", "Staff, Managers and Trade". */
+export function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
+}
+
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 }

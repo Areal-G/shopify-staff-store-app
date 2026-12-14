@@ -1,15 +1,10 @@
 import { Link } from 'react-router';
-import { moneyShort, plural } from '../../lib/format';
+import { joinNames, moneyShort, plural } from '../../lib/format';
 import type { OverviewData } from '../../services/overview-page.server';
 import { Bar, Chip, Icon, usageTone } from '../ui';
 
 const PERIOD_WORD = { MONTH: '/ month', QUARTER: '/ quarter', YEAR: '/ year', NEVER: 'in total' } as const;
 const TONE_WORD = { teal: '', info: '', warn: ' · Low', bad: ' · Over' } as const;
-
-function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names[0] ?? '';
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
-}
 
 function GroupRow({ group, currency }: { group: OverviewData['groups'][number]; currency: string }) {
   const total = group.totalCents;

@@ -1,7 +1,7 @@
 // The numbers on the overview: what needs attention, the four stat cards, spending by month, each group's
 // use of its allowance and the next reset.
 
-import { Prisma, type Group, type Shop } from '@prisma/client';
+import { Prisma, type Shop } from '@prisma/client';
 import prisma from '../db.server';
 import { formatLocalDate, periodLabel, type Period } from '../../shared/periods';
 import { balanceTotal, isLowBalance, netSpent } from '../lib/allowance';
@@ -33,12 +33,15 @@ export interface GroupUsage {
   lockedCollections: string[];
 }
 
-/** The period most allowance groups use: the overview talks about "this quarter" when that is it. */
-export function mainPeriod(groups: readonly Pick<Group, 'period' | 'allowanceCents'>[]): Period {
+/**
+ * The period most people with an allowance are on: the overview talks about "this quarter" when that is it.
+ * Counting people rather than groups keeps a small monthly group from setting the overview's period.
+ */
+export function mainPeriod(groups: readonly Pick<GroupUsage, 'period' | 'allowanceCents' | 'people'>[]): Period {
   const counts = new Map<Period, number>();
   for (const group of groups) {
     if (group.allowanceCents === null) continue;
-    counts.set(group.period, (counts.get(group.period) ?? 0) + 1);
+    counts.set(group.period, (counts.get(group.period) ?? 0) + Math.max(group.people, 1));
   }
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'QUARTER';
 }

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { moneyShort, plural } from '../../lib/format';
+import { joinNames, moneyShort, plural } from '../../lib/format';
 import type { OverviewData } from '../../services/overview-page.server';
 import { Bar, Tile, type IconName, type TileTone } from '../ui';
 
@@ -40,6 +40,11 @@ function creditFoot({ stats, period }: Pick<OverviewData, 'stats' | 'period'>): 
   return stats.creditGroupsExist ? 'None issued yet this period' : 'No group pays with store credit';
 }
 
+/** Groups on another period are left out of this period's sums, and the card says so. */
+function notCounting(names: readonly string[]): string {
+  return names.length ? ` · not counting ${joinNames(names)}` : '';
+}
+
 export function StatCards({ stats, period, currency }: Pick<OverviewData, 'stats' | 'period' | 'currency'>) {
   const leftCents = Math.max(0, stats.totalCents - stats.spentCents);
   const usedPercent = stats.totalCents > 0 ? Math.round((stats.spentCents / stats.totalCents) * 100) : 0;
@@ -58,7 +63,7 @@ export function StatCards({ stats, period, currency }: Pick<OverviewData, 'stats
         tone="indigo"
         label={`Spent ${period.this}`}
         value={moneyShort(stats.spentCents, currency)}
-        foot={`of ${moneyShort(stats.totalCents, currency)} in allowances`}
+        foot={`of ${moneyShort(stats.totalCents, currency)} in allowances${notCounting(stats.otherPeriodGroups)}`}
         bar={<Bar percent={usedPercent} tone="info" label={`${String(usedPercent)}% of allowances used`} />}
       />
       <Stat
