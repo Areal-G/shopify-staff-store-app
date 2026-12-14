@@ -116,9 +116,10 @@ export async function handleOrderCreated(
   const touched: {
     shop: Shop | null;
     employeeId: string | null;
-    counted: boolean;
+    /** Minor units the order took from the allowance, once it is in the ledger. */
+    counted: number | null;
     subtotal: { cents: number; currency: string } | null;
-  } = { shop: null, employeeId: null, counted: false, subtotal: null };
+  } = { shop: null, employeeId: null, counted: null, subtotal: null };
   const outcome = await processOnce(delivery, async (tx) => {
     const shop = await shopRow(tx, delivery.shop);
     touched.shop = shop;
@@ -137,17 +138,11 @@ export async function handleOrderCreated(
     if (!employee?.group || employee.status !== 'ACTIVE') return 'ignored';
 
     const subtotal = touched.subtotal;
-    if (!subtotal || subtotal.cents <= 0) return 'ignored';
-    if (subtotal.currency !== shop.currency) {
-      await audit(tx, shop.domain, {
-        actor: `webhook:${delivery.topic}`,
-        action: 'order.skipped',
-        subjectType: 'order',
-        subjectId: order,
-        summary: `Order ${payload.name ?? order} is in ${subtotal.currency}, not ${shop.currency}; it was not counted`,
-      });
-      return 'processed';
-    }
+    if (!subtotal || subtotal.cents < 0) return 'ignored';
+    // Free orders and orders in another currency still count as orders (the orders-per-period limit), but
+    // only an order in the shop's currency can be taken from the allowance.
+    const sameCurrency = subtotal.currency === shop.currency;
+    const amountCents = sameCurrency ? subtotal.cents : 0;
 
     const placedAt = payload.created_at ? new Date(payload.created_at) : new Date();
     const window = periodWindowAt(
@@ -156,17 +151,20 @@ export async function handleOrderCreated(
       employee.group.period,
       shop.quarterStartMonth,
     );
+    const name = payload.name ?? order;
+    const period = periodLabel(window.key, employee.group.period);
     await tx.ledgerEntry.create({
       data: {
         shopDomain: shop.domain,
         employeeId: employee.id,
         periodKey: window.key,
         kind: 'SPEND',
-        amountCents: -subtotal.cents,
-        currency: subtotal.currency,
+        amountCents: -amountCents,
+        currency: shop.currency,
         orderId: order,
         orderName: payload.name ?? null,
         itemCount: orderItemCount(payload),
+        note: sameCurrency ? null : `Paid in ${subtotal.currency}: counted as an order, not against the allowance`,
         actor: `webhook:${delivery.topic}`,
         idempotencyKey: `spend:${order}`,
         createdAt: Number.isNaN(placedAt.getTime()) ? undefined : placedAt,
@@ -177,17 +175,18 @@ export async function handleOrderCreated(
       action: 'order.recorded',
       subjectType: 'employee',
       subjectId: employee.id,
-      summary:
-        employee.group.allowanceCents === null
-          ? `Order ${payload.name ?? order} (${formatMinorPlain(subtotal.cents, subtotal.currency)}) by ${personName(employee)} counted for ${periodLabel(window.key, employee.group.period)}`
-          : `Order ${payload.name ?? order} used ${formatMinorPlain(subtotal.cents, subtotal.currency)} of ${personName(employee)}'s ${periodLabel(window.key, employee.group.period)} allowance`,
-      detail: { orderId: order, amountCents: subtotal.cents, periodKey: window.key },
+      summary: !sameCurrency
+        ? `Order ${name} is in ${subtotal.currency}, not ${shop.currency}: counted as an order for ${period}, not against the allowance`
+        : employee.group.allowanceCents === null
+          ? `Order ${name} (${formatMinorPlain(amountCents, shop.currency)}) by ${personName(employee)} counted for ${period}`
+          : `Order ${name} used ${formatMinorPlain(amountCents, shop.currency)} of ${personName(employee)}'s ${period} allowance`,
+      detail: { orderId: order, amountCents, periodKey: window.key },
     });
-    touched.counted = true;
+    touched.counted = amountCents;
     return 'processed';
   });
   if (outcome === 'duplicate' || !touched.shop || !touched.subtotal) return outcome;
-  if (touched.counted && touched.employeeId) {
+  if (touched.counted !== null && touched.employeeId) {
     await pushSnapshotsQuietly(touched.shop, admin, { id: touched.employeeId });
   }
   await afterOrder(touched.shop, admin, payload, {
@@ -221,7 +220,7 @@ async function afterOrder(
   shop: Shop,
   admin: AdminClient | null,
   payload: OrderPayload,
-  order: { subtotalCents: number; currency: string; employeeId: string | null; counted: boolean },
+  order: { subtotalCents: number; currency: string; employeeId: string | null; counted: number | null },
 ) {
   try {
     const employee = order.employeeId
@@ -235,7 +234,7 @@ async function afterOrder(
       at: Number.isNaN(placedAt.getTime()) ? new Date() : placedAt,
       customerTags: payload.customer ? parseTags(payload.customer.tags) : null,
       employee,
-      alreadyCounted: order.counted ? { cents: order.subtotalCents } : undefined,
+      alreadyCounted: order.counted === null ? undefined : { cents: order.counted },
     });
     if (check?.problems.length) {
       const broken = check.problems.map((problem) => breachPhrase(problem, check, order.currency));
@@ -259,7 +258,7 @@ async function afterOrder(
       });
     }
     const group = employee?.group;
-    if (!employee || !group?.enabled || !order.counted) return;
+    if (!employee || !group?.enabled || order.counted === null) return;
     const balance = await balanceFor(shop, employee);
     const tracked = group.allowanceCents !== null && !group.issueStoreCredit;
     if (shop.lowBalanceEmail && balance && tracked && isLowBalance(balance.summary)) {

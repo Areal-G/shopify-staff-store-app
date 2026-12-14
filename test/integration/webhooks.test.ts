@@ -5,6 +5,7 @@ import { action as customersUpdate } from '../../app/routes/webhooks.customers.u
 import { action as appUninstalled } from '../../app/routes/webhooks.app.uninstalled';
 import { action as customersCreate } from '../../app/routes/webhooks.customers.create';
 import { action as shopUpdate } from '../../app/routes/webhooks.shop.update';
+import { readAllowanceSnapshot } from '../../shared/function-config';
 import { balanceFor } from '../../app/services/allowances.server';
 import { DEMO_SHOP_DOMAIN } from '../../app/services/demo.server';
 import type { FakeAdminApi } from '../../app/services/fake-admin';
@@ -175,25 +176,38 @@ describe('orders/create', () => {
     expect(await prisma.employee.count({ where: { customerId: BEN } })).toBe(1);
   });
 
-  it('ignores customers who are not employees, guests and zero orders', async () => {
+  it('ignores customers who are not employees, and guests', async () => {
     await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: order(1005, '99.00', 7016) });
     await deliver(ordersCreate, {
       topic: 'orders/create',
       shop: SHOP,
       payload: order(1006, '99.00', 7001, { customer: null }),
     });
-    await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: order(1007, '0.00') });
     expect(await prisma.ledgerEntry.count()).toBe(0);
   });
 
-  it('does not count an order in another currency, and says so in the audit log', async () => {
+  it('counts a free order as an order, so a 100% discount does not get round the order limit', async () => {
+    await prisma.group.update({ where: { id: ctx.staff.id }, data: { maxOrdersPerPeriod: 1 } });
+    await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: order(1007, '0.00') });
+    expect(await prisma.ledgerEntry.findFirstOrThrow()).toMatchObject({ kind: 'SPEND', amountCents: 0 });
+    expect(readAllowanceSnapshot(fake.metafield(ANA, 'allowance'))).toMatchObject({ orders: 1, remainingCents: 50000 });
+  });
+
+  it('counts an order in another currency as an order but not against the allowance, and says so', async () => {
+    await prisma.group.update({ where: { id: ctx.staff.id }, data: { maxOrdersPerPeriod: 1 } });
     const payload = order(1008, '100.00', 7001, {
       current_subtotal_price_set: { shop_money: { amount: '100.00', currency_code: 'EUR' } },
     });
     await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload });
-    expect(await prisma.ledgerEntry.count()).toBe(0);
-    expect(await prisma.auditEvent.findFirst({ where: { action: 'order.skipped' } })).toMatchObject({
-      summary: 'Order #1008 is in EUR, not USD; it was not counted',
+    expect(await prisma.ledgerEntry.findFirstOrThrow()).toMatchObject({
+      kind: 'SPEND',
+      amountCents: 0,
+      currency: 'USD',
+      note: 'Paid in EUR: counted as an order, not against the allowance',
+    });
+    expect(readAllowanceSnapshot(fake.metafield(ANA, 'allowance'))).toMatchObject({ orders: 1, remainingCents: 50000 });
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'order.recorded' } })).toMatchObject({
+      summary: 'Order #1008 is in EUR, not USD: counted as an order for Q4 2026, not against the allowance',
     });
   });
 
