@@ -356,7 +356,8 @@ export async function handleCheckoutUpdated(
       action: 'checkout.stopped',
       ...subject,
       summary: `Checkout stopped a cart for ${who}: ${breachPhrase(problem, check, currency)}`,
-      detail: { kind: problem.kind, ruleId: problem.ruleId ?? null, checkout: token },
+      // An event filed under a rule that names a person carries their id, so an erasure request finds it.
+      detail: { kind: problem.kind, ruleId: problem.ruleId ?? null, checkout: token, employeeId: employee?.id ?? null },
     });
   }
   return 'processed';

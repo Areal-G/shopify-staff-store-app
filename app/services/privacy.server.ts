@@ -2,6 +2,7 @@
 // Shopify expects a 200 quickly and the work done within 30 days; here it is done at once.
 
 import { Prisma } from '@prisma/client';
+import { readImportChanges } from '../lib/import-changes';
 import { audit } from './audit.server';
 import { redactedCustomerMarker } from './membership.server';
 import { customerGid, processOnce, type Delivery, type WebhookOutcome } from './webhooks.server';
@@ -80,6 +81,23 @@ export async function handleCustomerDataRequest(
   });
 }
 
+/** Drops the person from every stored import, so an undo can never bring their details back. */
+async function forgetInImports(tx: Prisma.TransactionClient, shopDomain: string, employeeId: string) {
+  const batches = await tx.importBatch.findMany({
+    where: { shopDomain, changes: { array_contains: [{ employeeId }] } },
+  });
+  for (const batch of batches) {
+    // A batch that cannot be read cannot be undone either, so nothing of it is worth keeping.
+    const changes = readImportChanges(batch.changes) ?? [];
+    await tx.importBatch.update({
+      where: { id: batch.id },
+      data: {
+        changes: changes.filter((change) => change.employeeId !== employeeId) as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+}
+
 /**
  * Removes the customer's personal data: name, email, tags and notes. Amounts stay in the ledger (they are
  * the store's books) but no longer point at a person.
@@ -116,10 +134,24 @@ export async function handleCustomerRedact(
       },
     });
     await tx.ledgerEntry.updateMany({ where: { employeeId: employee.id }, data: { note: null } });
+    // Every event that names a person is filed under them, or carries their id when filed under a rule.
     await tx.auditEvent.updateMany({
-      where: { shopDomain: shop.domain, subjectType: 'employee', subjectId: employee.id },
+      where: {
+        shopDomain: shop.domain,
+        OR: [
+          { subjectType: 'employee', subjectId: employee.id },
+          { detail: { path: ['employeeId'], equals: employee.id } },
+        ],
+      },
       data: { summary: 'Details removed at the customer’s request', detail: Prisma.DbNull },
     });
+    await tx.emailMessage.deleteMany({
+      where: {
+        shopDomain: shop.domain,
+        OR: [{ employeeId: employee.id }, ...(employee.email ? [{ to: employee.email }] : [])],
+      },
+    });
+    await forgetInImports(tx, shop.domain, employee.id);
     await audit(tx, shop.domain, {
       actor: 'webhook:customers/redact',
       action: 'privacy.customer_redacted',

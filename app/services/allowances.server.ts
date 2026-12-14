@@ -9,7 +9,7 @@ import { periodWindowAt, type PeriodWindow } from '../lib/time-zones';
 import { AdminApiError, type AdminClient } from './admin-client.server';
 import { creditStoreCredit, debitStoreCredit, setJsonMetafields } from './admin-operations.server';
 import { audit } from './audit.server';
-import { personName } from '../lib/format';
+import { personName, plural } from '../lib/format';
 
 export function currentWindow(
   shop: Pick<Shop, 'timezone' | 'quarterStartMonth'>,
@@ -423,7 +423,7 @@ export async function issueGroupStoreCredit(
   });
   const balances = await balancesFor(shop, employees, now);
   const result: IssueResult = { issued: 0, skipped: 0, failed: [], totalCents: 0 };
-  const issuedTo: { name: string; cents: number }[] = [];
+  const issuedTo: { cents: number }[] = [];
 
   for (const employee of employees) {
     const balance = balances.get(employee.id);
@@ -472,7 +472,7 @@ export async function issueGroupStoreCredit(
     if (outcome.status === 'ISSUED') {
       result.issued++;
       result.totalCents += amount;
-      issuedTo.push({ name: personName(employee), cents: amount });
+      issuedTo.push({ cents: amount });
     } else {
       result.failed.push({
         employeeId: employee.id,
@@ -503,21 +503,14 @@ export async function issueGroupStoreCredit(
   return result;
 }
 
-/** "Issued $1,000.00 store credit each to Ben Okafor and Ama Mensah". */
-function issuedSummary(issued: { name: string; cents: number }[], groupName: string, currency: string): string {
+/**
+ * "Issued $2,000.00 store credit to 2 people in Managers". Group-level lines never name people: they are
+ * not filed under anyone, so a customer's erasure request could not find them.
+ */
+function issuedSummary(issued: { cents: number }[], groupName: string, currency: string): string {
   if (issued.length === 0) return `Issued no store credit to ${groupName}`;
-  const names =
-    issued.length <= 3
-      ? issued
-          .map((item) => item.name)
-          .join(', ')
-          .replace(/, ([^,]*)$/, ' and $1')
-      : `${String(issued.length)} ${groupName} people`;
-  const same = issued.every((item) => item.cents === issued[0]?.cents);
-  if (same && issued.length > 1)
-    return `Issued ${formatMinorPlain(issued[0]?.cents ?? 0, currency)} store credit each to ${names}`;
   const total = issued.reduce((sum, item) => sum + item.cents, 0);
-  return `Issued ${formatMinorPlain(total, currency)} store credit to ${names}`;
+  return `Issued ${formatMinorPlain(total, currency)} store credit to ${plural(issued.length, 'person', 'people')} in ${groupName}`;
 }
 
 /** After checking Shopify by hand, a person settles an entry whose store credit outcome was unknown. */

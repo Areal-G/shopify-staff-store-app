@@ -87,6 +87,58 @@ describe('customers/redact', () => {
     ctx = await seed();
   });
 
+  it('also erases them from the email outbox, stored imports and audit lines filed under a rule', async () => {
+    await prisma.emailMessage.create({
+      data: {
+        shopDomain: SHOP,
+        employeeId: ctx.ana.id,
+        to: 'ana.silva@fernhill.example',
+        kind: 'WELCOME',
+        subject: 'Your staff store',
+        body: 'Hi Ana',
+        dedupeKey: `welcome:${ctx.ana.id}`,
+      },
+    });
+    const other = { ...ctx.ana, id: 'someone-else' };
+    const change = (employeeId: string) => ({
+      employeeId,
+      created: true,
+      before: null,
+      customerId: ANA,
+      tagsAdded: ['staff'],
+      tagsRemoved: [],
+      customerCreated: false,
+    });
+    const batch = await prisma.importBatch.create({
+      data: {
+        shopDomain: SHOP,
+        fileName: 'staff.csv',
+        actor: 'admin:test',
+        summary: {},
+        changes: [change(ctx.ana.id), change(other.id)],
+      },
+    });
+    await prisma.auditEvent.create({
+      data: {
+        shopDomain: SHOP,
+        actor: 'checkout',
+        action: 'checkout.stopped',
+        subjectType: 'rule',
+        subjectId: 'rule-1',
+        summary: 'Checkout stopped a cart for Ana Silva: Chef jacket from Staff Uniforms',
+        detail: { employeeId: ctx.ana.id },
+      },
+    });
+    await deliver(customerRedact, { topic: 'customers/redact', shop: SHOP, payload: { ...privacyPayload } });
+
+    expect(await prisma.emailMessage.count()).toBe(0);
+    expect((await prisma.importBatch.findUniqueOrThrow({ where: { id: batch.id } })).changes).toEqual([
+      change(other.id),
+    ]);
+    const stopped = await prisma.auditEvent.findFirstOrThrow({ where: { action: 'checkout.stopped' } });
+    expect(stopped).toMatchObject({ summary: 'Details removed at the customer’s request', detail: null });
+  });
+
   it('removes personal data but keeps the amounts', async () => {
     expect(
       await deliver(customerRedact, {

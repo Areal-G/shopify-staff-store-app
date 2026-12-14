@@ -75,7 +75,7 @@ describe('demo data', () => {
       orderBy: { createdAt: 'desc' },
     });
     expect(today.map((event) => event.summary)).toEqual([
-      'Issued $1,000.00 store credit each to Ama Mensah and Ben Okafor',
+      'Issued $2,000.00 store credit to 2 people in Managers',
       'Topped up Hana Kim by $150.00: "Safety boots"',
       'Priya Shah joined Staff because their customer got the tag staff',
       'Order #5002 cancelled: $96.50 back to Ben Okafor',

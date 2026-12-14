@@ -12,6 +12,7 @@ import { addManualEntry, balanceFor, canUndo, undoManualEntry } from '../../app/
 import { auditEventsForExport, listAuditEvents } from '../../app/services/audit.server';
 import { queueEmail } from '../../app/services/email.server';
 import { importEmployees, undoImport } from '../../app/services/employees.server';
+import { handleCustomerRedact } from '../../app/services/privacy.server';
 import type { FakeAdminApi } from '../../app/services/fake-admin';
 import { saveGroup, saveRule } from '../../app/services/groups.server';
 import { runSettingsAction, settingsView } from '../../app/services/settings-page.server';
@@ -495,6 +496,28 @@ describe('undo', () => {
     expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toEqual({
       ok: false,
       message: 'This import was already undone',
+    });
+  });
+
+  it('never brings back someone whose details were erased at their request', async () => {
+    await createGroup();
+    await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    const outcome = await importCsv('email,first_name,group\nana.silva@fernhill.example,Ana,Staff');
+    const ana = await prisma.employee.findFirstOrThrow({ where: { customerId: ANA } });
+    await handleCustomerRedact(
+      { id: 'redact-1', shop: shop.domain, topic: 'customers/redact' },
+      { customer: { id: 7001, email: 'ana.silva@fernhill.example' } },
+    );
+    expect(await undoImport(shop, admin, ACTOR, outcome.batchId ?? '')).toEqual({
+      ok: true,
+      reverted: 0,
+      kept: [],
+      failed: [],
+    });
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ana.id } })).toMatchObject({
+      status: 'REDACTED',
+      firstName: null,
+      email: null,
     });
   });
 
