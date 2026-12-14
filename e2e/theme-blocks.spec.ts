@@ -24,12 +24,32 @@ test.describe('the theme blocks', () => {
     await expect(bag).toContainText('$12.00 left after this order');
   });
 
+  test('the compact team store card on the home page shows what is left and links to the staff collection', async ({
+    page,
+    baseURL,
+  }) => {
+    await serveShop(page, baseURL ?? '', HANA);
+    await page.goto(`${SHOP}/`);
+    const card = page.locator('[data-staff-allowance]');
+    await expect(card.getByRole('heading', { name: 'Team store' })).toBeVisible();
+    await expect(card).toContainText('$177.00');
+    await expect(card).toContainText('left to spend this quarter');
+    await expect(card.getByRole('link', { name: 'Shop the staff collection' })).toHaveAttribute(
+      'href',
+      '/collections/staff',
+    );
+    await expect(card.locator('.ssa-history__line')).toHaveCount(0);
+  });
+
   test('the blocks stay hidden for a signed-out shopper', async ({ page, baseURL }) => {
     await serveShop(page, baseURL ?? '', null);
     await page.goto(`${SHOP}/account`);
     await page.waitForLoadState('networkidle');
     await expect(page.locator('[data-staff-allowance]')).toBeHidden();
     await expect(page.locator('[data-staff-bag]')).toBeHidden();
+    await page.goto(`${SHOP}/`);
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('[data-staff-allowance]')).toBeHidden();
   });
 
   test('Add to cart is hidden from shoppers outside the group, with the checkout message', async ({

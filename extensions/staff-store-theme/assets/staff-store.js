@@ -116,10 +116,51 @@
     return [figure, bar(balance.usedPercent, `${balance.used} used of ${balance.total}`, balance.tone), legend];
   }
 
+  /**
+   * The link to the staff collection, when the merchant picked one.
+   * @param {HTMLElement} block
+   */
+  function collectionLink(block) {
+    const { link, linkText } = block.dataset;
+    if (!link) return null;
+    const anchor = el('a', 'ssa-link', linkText || 'Shop the staff collection');
+    anchor.href = link;
+    return anchor;
+  }
+
+  /**
+   * The compact "team store" card: the heading, what is left and the link. Perks stand in for the amount
+   * in groups without an allowance.
+   * @param {HTMLElement} block
+   * @param {AllowanceAnswer & { show: true }} answer
+   */
+  function renderCompact(block, answer) {
+    block.append(el('h2', 'ssa-title', block.dataset.heading || 'Team store'));
+    if (answer.balance) {
+      const figure = el('p', 'ssa-figure');
+      figure.append(
+        el('span', 'ssa-figure__amount', answer.balance.left),
+        el('span', 'ssa-muted', `left to spend ${answer.period}`),
+      );
+      const word = TONE_WORD[answer.balance.tone];
+      if (word) figure.append(el('span', `ssa-chip ssa-${answer.balance.tone}`, word));
+      block.append(figure);
+    } else if (answer.perks.length) {
+      block.append(perkList(answer.perks));
+    }
+    const link = collectionLink(block);
+    if (link) block.append(link);
+  }
+
   /** @param {HTMLElement} block */
   async function renderAllowance(block) {
     const answer = /** @type {AllowanceAnswer} */ (await getJson(proxyUrl(block.dataset.root ?? '/', 'allowance')));
     if (!answer.show) return;
+    if (block.dataset.layout === 'compact') {
+      renderCompact(block, answer);
+      block.hidden = false;
+      return;
+    }
     const head = el('div', 'ssa-head');
     head.append(el('h2', 'ssa-title', block.dataset.heading || 'My staff allowance'));
     if (answer.resets) head.append(el('p', 'ssa-muted', answer.resets));
@@ -127,6 +168,8 @@
     if (answer.balance) block.append(...balanceRows(answer.balance, answer.period));
     if (answer.perks.length) block.append(perkList(answer.perks));
     if (block.dataset.history === 'true' && answer.history.length) block.append(historyList(answer.history));
+    const link = collectionLink(block);
+    if (link) block.append(link);
     block.hidden = false;
   }
 

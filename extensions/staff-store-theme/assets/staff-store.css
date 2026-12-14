@@ -33,6 +33,20 @@
   border: 1px solid var(--ssa-line);
   border-radius: 12px;
 }
+.ssa-card--compact {
+  gap: 6px;
+  padding: 18px 20px;
+}
+.ssa-card--compact .ssa-figure__amount {
+  font-size: 2em;
+}
+.ssa-link {
+  align-self: flex-start;
+  color: var(--ssa-accent);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .ssa-bag {
   padding: 14px 16px;
   border: 0;

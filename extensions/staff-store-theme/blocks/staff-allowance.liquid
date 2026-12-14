@@ -1,14 +1,21 @@
 {%- comment -%}
-  "My staff allowance" on the customer account page: what is left, the limits, and recent orders and
-  top-ups. The app proxy answers only for the signed-in shopper, and only if they are in a group.
+  "My staff allowance": what is left, the limits, and recent orders and top-ups. It works in any section
+  (the account page, or the home page as a compact "team store" card with a link to the staff collection).
+  The app proxy answers only for the signed-in shopper, and only if they are in a group: anyone else sees
+  nothing.
 {%- endcomment -%}
 {%- if customer -%}
   <section
-    class="ssa ssa-card"
+    class="ssa ssa-card{% if block.settings.layout == 'compact' %} ssa-card--compact{% endif %}"
     data-staff-allowance
     data-root="{{ routes.root_url }}"
     data-heading="{{ block.settings.heading | escape }}"
-    data-history="{{ block.settings.show_history }}"
+    data-history="{% if block.settings.layout == 'full' %}{{ block.settings.show_history }}{% else %}false{% endif %}"
+    data-layout="{{ block.settings.layout }}"
+    {%- if block.settings.collection != blank %}
+      data-link="{{ block.settings.collection.url }}"
+      data-link-text="{{ block.settings.link_text | escape }}"
+    {%- endif %}
     style="--ssa-accent: {{ block.settings.accent }};"
     aria-live="polite"
     hidden
@@ -20,12 +27,24 @@
 {
   "name": "My staff allowance",
   "target": "section",
-  "templates": ["customers/account"],
   "javascript": "staff-store.js",
   "stylesheet": "staff-store.css",
   "settings": [
+    {
+      "type": "select",
+      "id": "layout",
+      "label": "Layout",
+      "options": [
+        { "value": "full", "label": "Full: the bar, perks and recent orders" },
+        { "value": "compact", "label": "Compact: the amount left and a link" }
+      ],
+      "default": "full",
+      "info": "Compact suits the home page, for example a \"Team store\" card."
+    },
     { "type": "text", "id": "heading", "label": "Heading", "default": "My staff allowance" },
-    { "type": "checkbox", "id": "show_history", "label": "Show recent orders and top-ups", "default": true },
+    { "type": "checkbox", "id": "show_history", "label": "Show recent orders and top-ups (full layout)", "default": true },
+    { "type": "collection", "id": "collection", "label": "Staff collection to link to" },
+    { "type": "text", "id": "link_text", "label": "Link text", "default": "Shop the staff collection" },
     { "type": "color", "id": "accent", "label": "Bar colour", "default": "#2f5d4b" }
   ]
 }

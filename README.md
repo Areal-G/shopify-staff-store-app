@@ -103,11 +103,15 @@ The three images in [docs/portfolio](docs/portfolio) are the same screens framed
 for any Online Store 2.0 theme and take the theme's fonts and colours, with one accent colour setting.
 `fernhill-theme`, a separate repository, is a full reference shop built around them.
 
-| Block                    | Where                 | What it shows                                                                          |
-| ------------------------ | --------------------- | -------------------------------------------------------------------------------------- |
-| My staff allowance       | Customer account page | What is left this period, the bar with its Low or Over word, perks, the last 5 entries |
-| Paid from your allowance | Cart                  | How much of the bag the allowance pays and what is left after the order                |
-| Staff Store (app embed)  | Every page            | Hides _Add to cart_ on staff-only products for other shoppers; a "to spend" pill       |
+The blocks work on the home page too: _My staff allowance_ can go in any section, and its compact layout is a small
+"Team store: $177 left to spend" card with a link to the staff collection, for a hero or a team band. Like the full
+card, it renders nothing for shoppers who are not staff.
+
+| Block                    | Where                | What it shows                                                                          |
+| ------------------------ | -------------------- | -------------------------------------------------------------------------------------- |
+| My staff allowance       | Account page, or any | What is left this period, the bar with its Low or Over word, perks, the last 5 entries |
+| Paid from your allowance | Cart                 | How much of the bag the allowance pays and what is left after the order                |
+| Staff Store (app embed)  | Every page           | Hides _Add to cart_ on staff-only products for other shoppers; a "to spend" pill       |
 
 ![The account and cart blocks in a stand-in shop, for Hana Kim of the Staff group](docs/img/theme-blocks.png)
 

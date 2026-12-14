@@ -14,6 +14,10 @@ const BAG = { total_price: 16500, currency: 'USD', item_count: 2 };
 
 const ACCOUNT_BLOCK = `<section class="ssa ssa-card" data-staff-allowance data-root="/" data-heading="My staff allowance"
   data-history="true" style="--ssa-accent: #2f5d4b;" aria-live="polite" hidden></section>`;
+/** The account block as a compact "team store" card on the home page, linking to the staff collection. */
+const TEAM_CARD = `<section class="ssa ssa-card ssa-card--compact" data-staff-allowance data-root="/" data-heading="Team store"
+  data-history="false" data-layout="compact" data-link="/collections/staff" data-link-text="Shop the staff collection"
+  style="--ssa-accent: #2f5d4b;" aria-live="polite" hidden></section>`;
 const BAG_BLOCK = `<section class="ssa ssa-bag" data-staff-bag data-root="/" style="--ssa-accent: #2f5d4b;"
   aria-live="polite" hidden></section>`;
 
@@ -56,6 +60,14 @@ export async function serveShop(page: Page, appUrl: string, customer: string | n
       const target = new URL(url.pathname.replace('/apps/staff-store/', '/proxy/') + url.search, appUrl);
       if (customer) target.searchParams.set('logged_in_customer_id', customer);
       await route.fulfill({ response: await route.fetch({ url: target.toString() }) });
+      return;
+    }
+    if (url.pathname === '/') {
+      await route.fulfill({
+        contentType: 'text/html',
+        body: shopPage(`<main><div><h1>Fernhill Supply Co.</h1><p>Café and kitchen supplies.</p></div>
+          <aside>${TEAM_CARD}</aside></main>`),
+      });
       return;
     }
     if (url.pathname === '/account') {
