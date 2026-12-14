@@ -160,6 +160,7 @@ test.describe('the demo store', () => {
   test('turning checkout rules off is shown on the overview', async ({ page }) => {
     await page.goto('/app/settings');
     await polarisReady(page);
+    page.once('dialog', (dialog) => void dialog.accept());
     await button(page, 'Turn checkout rules off').click();
     await expect(button(page, 'Turn checkout rules on')).toBeVisible();
     await page.goto('/app');

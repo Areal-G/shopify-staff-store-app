@@ -50,7 +50,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       result.issued === 0 && failed === 0
         ? 'Everyone already has this period’s store credit'
         : `Issued ${money(result.totalCents, shop.currency)} to ${plural(result.issued, 'employee')}` +
-          (failed ? `; ${String(failed)} need a look on their page` : '');
+          (failed ? `; ${plural(failed, 'needs', 'need')} a look on their page` : '');
     return data<ActionResult>({ toast, isError: failed > 0 });
   }
 
@@ -163,7 +163,13 @@ export default function GroupPage() {
         <s-section heading="More">
           <s-stack gap="base">
             {group.issueStoreCredit && (
-              <Form method="post">
+              <Form
+                method="post"
+                onSubmit={(event) => {
+                  const question = `Credit every ${group.name} employee with the rest of this period's allowance as Shopify store credit?`;
+                  if (!window.confirm(question)) event.preventDefault();
+                }}
+              >
                 <input type="hidden" name="intent" value="issue-credit" />
                 <s-stack gap="small">
                   <s-paragraph>
@@ -177,7 +183,11 @@ export default function GroupPage() {
             <Form
               method="post"
               onSubmit={(event) => {
-                if (!window.confirm(`Delete ${group.name}? Its employees keep their history but lose access.`)) {
+                if (
+                  !window.confirm(
+                    `Delete ${group.name}? Employees who carry another group's tag move to that group. The others keep their history and their Shopify tag, but lose their allowance and limits; access rules that name "${group.customerTag}" still let them buy.`,
+                  )
+                ) {
                   event.preventDefault();
                 }
               }}

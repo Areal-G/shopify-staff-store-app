@@ -74,7 +74,7 @@ export default function AuditLog() {
         </s-box>
         {data.events.length === 0 ? (
           <s-box padding="large">
-            <s-paragraph color="subdued">No entries yet.</s-paragraph>
+            <s-paragraph color="subdued">{data.subject ? 'No entries of this kind.' : 'No entries yet.'}</s-paragraph>
           </s-box>
         ) : (
           <s-table>

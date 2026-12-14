@@ -10,7 +10,11 @@ const CACHE_DIR = path.join(import.meta.dirname, '.cache');
 interface CachedResponse {
   status: number;
   contentType: string;
+  fetchedAt?: number;
 }
+
+/** polaris.js and app-bridge.js are not versioned in their URL, so a cached copy is fetched again after a week. */
+const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function serveFromCache(page: Page): Promise<void> {
   mkdirSync(CACHE_DIR, { recursive: true });
@@ -19,24 +23,35 @@ async function serveFromCache(page: Page): Promise<void> {
     const key = createHash('sha256').update(url).digest('hex').slice(0, 24);
     const body = path.join(CACHE_DIR, key);
     const meta = `${body}.json`;
-    if (existsSync(body) && existsSync(meta)) {
-      const { status, contentType } = JSON.parse(readFileSync(meta, 'utf8')) as CachedResponse;
-      await route.fulfill({
-        status,
-        contentType,
+    const cached =
+      existsSync(body) && existsSync(meta) ? (JSON.parse(readFileSync(meta, 'utf8')) as CachedResponse) : null;
+    const serveCached = (entry: CachedResponse) =>
+      route.fulfill({
+        status: entry.status,
+        contentType: entry.contentType,
         body: readFileSync(body),
         headers: { 'Access-Control-Allow-Origin': '*' },
       });
+    if (cached && Date.now() - (cached.fetchedAt ?? 0) < MAX_AGE_MS) {
+      await serveCached(cached);
       return;
     }
-    const response = await route.fetch();
+    let response;
+    try {
+      response = await route.fetch();
+    } catch (error) {
+      // Offline: an old copy is better than no Polaris at all.
+      if (cached) return serveCached(cached);
+      throw error;
+    }
     if (response.ok()) {
       writeFileSync(body, await response.body());
-      const cached: CachedResponse = {
+      const entry: CachedResponse = {
         status: response.status(),
         contentType: response.headers()['content-type'] ?? '',
+        fetchedAt: Date.now(),
       };
-      writeFileSync(meta, JSON.stringify(cached));
+      writeFileSync(meta, JSON.stringify(entry));
     }
     await route.fulfill({ response });
   });
@@ -61,9 +76,14 @@ export const test = base.extend<{ demo: { reset: (mode?: 'seeded' | 'empty') => 
 
 export { expect };
 
-/** Waits until the Polaris web components have rendered (they upgrade after polaris-2.js loads). */
+/**
+ * Waits until the Polaris web components have upgraded (after polaris-2.js loads) and React has hydrated the
+ * page, so a field filled now is not reset by hydration.
+ */
 export async function polarisReady(page: Page): Promise<void> {
-  await page.waitForFunction(() => customElements.get('s-page') !== undefined);
+  await page.waitForFunction(
+    () => customElements.get('s-page') !== undefined && document.documentElement.dataset.hydrated === 'true',
+  );
 }
 
 /** The input inside a Polaris text, number or search field (Playwright's CSS reaches into shadow roots). */

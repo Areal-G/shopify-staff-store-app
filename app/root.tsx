@@ -1,6 +1,12 @@
+import { useEffect } from 'react';
 import { Links, Meta, Outlet, Scripts, ScrollRestoration } from 'react-router';
 
 export default function App() {
+  // Marks the page as interactive once React has taken over the server HTML (the browser tests wait for it).
+  useEffect(() => {
+    document.documentElement.dataset.hydrated = 'true';
+  }, []);
+
   return (
     <html lang="en">
       <head>

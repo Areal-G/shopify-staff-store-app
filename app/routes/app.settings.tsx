@@ -96,7 +96,14 @@ export default function Settings() {
             rules to Shopify after every change{shop.syncedAt ? `; last sent ${shop.syncedAt}` : ''}.
           </s-paragraph>
           <s-stack direction="inline" gap="base">
-            <Form method="post">
+            <Form
+              method="post"
+              onSubmit={(event) => {
+                const question =
+                  'Turn checkout rules off? Until you turn them back on, anyone can buy restricted products, with no limits or allowances.';
+                if (shop.validationEnabled && !window.confirm(question)) event.preventDefault();
+              }}
+            >
               <input type="hidden" name="intent" value={shop.validationEnabled ? 'disable' : 'enable'} />
               <s-button
                 type="submit"
@@ -113,6 +120,16 @@ export default function Settings() {
               </Form>
             )}
           </s-stack>
+          {shop.validationEnabled && !shop.syncedAt && (
+            <s-banner tone="critical" heading="The latest rules did not reach Shopify">
+              <s-paragraph>Checkout is still using the previous rules. Press Sync now to send them again.</s-paragraph>
+            </s-banner>
+          )}
+          {shop.validationEnabled && shop.snapshotsFailed && (
+            <s-banner tone="warning" heading="Some allowance balances did not reach Shopify">
+              <s-paragraph>Sync now sends every employee&apos;s balance again.</s-paragraph>
+            </s-banner>
+          )}
           <s-banner tone="info">
             <s-paragraph>
               Shopify runs Functions from custom apps only on Shopify Plus stores (development stores work for testing).
@@ -128,7 +145,7 @@ export default function Settings() {
           <s-text>Currency: {shop.currency}. Allowances and limits are in this currency.</s-text>
           <s-text>Time zone: {shop.timezone}. Periods start at midnight here.</s-text>
           <s-paragraph color="subdued">
-            Both come from the store&apos;s settings in Shopify and are read again when the app is reinstalled.
+            Both come from the store&apos;s settings in Shopify and follow them when they change.
           </s-paragraph>
         </s-stack>
       </s-section>

@@ -75,8 +75,9 @@ function Problems({ problems, tone }: { problems: CsvProblem[]; tone: 'critical'
       <s-unordered-list>
         {problems.map((problem, index) => (
           <s-list-item key={`${String(problem.line)}-${String(index)}`}>
-            Line {problem.line}
-            {problem.column ? `, ${problem.column}` : ''}: {problem.message}
+            {/* Line 0 is the file as a whole (too large, too many rows). */}
+            {problem.line > 0 ? `Line ${String(problem.line)}${problem.column ? `, ${problem.column}` : ''}: ` : ''}
+            {problem.message}
           </s-list-item>
         ))}
       </s-unordered-list>

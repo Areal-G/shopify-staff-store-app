@@ -71,7 +71,7 @@ function Stat({ label, value, href }: { label: string; value: string; href: stri
       <s-stack gap="small-200">
         <s-text color="subdued">{label}</s-text>
         <s-heading>{value}</s-heading>
-        <s-link href={href}>View</s-link>
+        <s-link href={href}>View {label.toLowerCase()}</s-link>
       </s-stack>
     </s-box>
   );
