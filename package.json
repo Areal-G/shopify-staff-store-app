@@ -33,6 +33,7 @@
     "node": ">=22.12"
   },
   "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@prisma/client": "6.19.3",
     "@react-router/dev": "7.18.7",
     "@react-router/fs-routes": "7.18.7",
@@ -42,6 +43,7 @@
     "@shopify/shopify-app-react-router": "4.0.6",
     "@shopify/shopify-app-session-storage-prisma": "11.0.6",
     "isbot": "5.2.5",
+    "pglite-prisma-adapter": "0.6.1",
     "prisma": "6.19.3",
     "react": "18.3.1",
     "react-dom": "18.3.1",
