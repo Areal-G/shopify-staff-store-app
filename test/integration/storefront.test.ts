@@ -51,6 +51,25 @@ describe('the account block', () => {
     expect(view.history[0]?.amount).toMatch(/^[+−]\$/);
   });
 
+  it('never shows a store credit balance as low or over, even once it is spent', async () => {
+    const ama = await prisma.employee.findFirstOrThrow({ where: { email: 'ama.mensah@fernhill.example' } });
+    await prisma.ledgerEntry.create({
+      data: {
+        shopDomain: shop.domain,
+        employeeId: ama.id,
+        periodKey: '2026-Q4',
+        kind: 'SPEND',
+        amountCents: -150000,
+        currency: 'USD',
+        actor: 'test',
+        idempotencyKey: 'spend:test-over-credit',
+      },
+    });
+    const view = await storefrontAllowance(shop, await customerOf('ama.mensah@fernhill.example'), NOW);
+    if (!view.show) throw new Error('expected the block to show');
+    expect(view.balance).toMatchObject({ storeCredit: true, tone: 'ok', left: '$0.00' });
+  });
+
   it('shows nothing to shoppers who are not staff, or when the store switched the block off', async () => {
     expect(await storefrontAllowance(shop, 'gid://shopify/Customer/1', NOW)).toEqual({ show: false });
     const hana = await customerOf('hana.kim@fernhill.example');
@@ -66,6 +85,7 @@ describe('the bag block', () => {
     total: '$650.00',
     usedPercent: 73,
     tone: 'ok' as const,
+    storeCredit: false,
   };
 
   it('takes the bag from what is left', () => {
@@ -74,6 +94,17 @@ describe('the bag block', () => {
       paidPercent: 93,
       leftAfter: '$12.00',
       overBy: null,
+      paidByCard: null,
+    });
+  });
+
+  it('never calls a store credit bag over: the rest is paid by card', () => {
+    expect(bagCheck({ ...balance, storeCredit: true }, { totalCents: 20000, currency: 'USD' }, 'USD')).toEqual({
+      paid: '$177.00',
+      paidPercent: 100,
+      leftAfter: '$0.00',
+      overBy: null,
+      paidByCard: '$23.00',
     });
   });
 
@@ -83,6 +114,7 @@ describe('the bag block', () => {
       paidPercent: 100,
       leftAfter: '$0.00',
       overBy: '$23.00',
+      paidByCard: null,
     });
     expect(bagCheck(balance, { totalCents: 100, currency: 'EUR' }, 'USD')).toBeNull();
     expect(bagCheck(null, { totalCents: 100, currency: 'USD' }, 'USD')).toBeNull();

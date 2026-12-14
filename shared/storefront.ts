@@ -22,7 +22,10 @@ export interface StorefrontBalance {
   used: string;
   total: string;
   usedPercent: number;
+  /** Always 'ok' for store credit: checkout has no cap there and the rest is paid by card. */
   tone: 'ok' | 'low' | 'over';
+  /** The allowance is Shopify store credit: anything above it is paid by card, never stopped. */
+  storeCredit: boolean;
 }
 
 export type StorefrontAllowance =
@@ -45,6 +48,8 @@ export interface BagCheck {
   leftAfter: string;
   /** How much the bag is over what is left: checkout will stop it (or warn, in Warn only). */
   overBy: string | null;
+  /** Store credit groups: what the shopper pays by card above their credit. */
+  paidByCard: string | null;
 }
 
 export interface ProductAccess {

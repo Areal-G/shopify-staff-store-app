@@ -50,17 +50,18 @@ export async function storefrontAllowance(
     group: group.name,
     period: PERIOD_THIS[group.period],
     resets: balance && group.period !== 'NEVER' ? `Resets ${date(balance.window.end, shop.timezone)}` : null,
-    balance: balance ? balanceView(balance.summary, shop.currency) : null,
+    balance: balance ? balanceView(balance.summary, shop.currency, group.issueStoreCredit) : null,
     perks: [...limitPerks(group, shop.currency), ...unlocked],
     history: entries.map((entry) => historyLine(entry, shop)),
   };
 }
 
-function balanceView(summary: AllowanceSummary, currency: string): StorefrontBalance | null {
+function balanceView(summary: AllowanceSummary, currency: string, storeCredit: boolean): StorefrontBalance | null {
   const total = balanceTotal(summary);
   if (total === null || summary.remainingCents === null) return null;
   const used = netSpent(summary);
-  const tone = balanceTone(summary.remainingCents, total);
+  // Store credit has no cap at checkout (the rest is paid by card), so it is never low or over.
+  const tone = storeCredit ? 'ok' : balanceTone(summary.remainingCents, total);
   return {
     left: money(Math.max(0, summary.remainingCents), currency),
     leftCents: summary.remainingCents,
@@ -68,6 +69,7 @@ function balanceView(summary: AllowanceSummary, currency: string): StorefrontBal
     total: money(total, currency),
     usedPercent: total > 0 ? Math.min(100, Math.max(0, Math.round((used / total) * 100))) : 0,
     tone: tone === 'none' ? 'ok' : tone,
+    storeCredit,
   };
 }
 
@@ -136,7 +138,10 @@ function historyTitle(entry: LedgerEntry, shop: Shop): string {
   }
 }
 
-/** What the bag will take from the allowance. Null when the bag is in another currency or there is no cap. */
+/**
+ * What the bag will take from the allowance. Null when the bag is in another currency or there is no cap.
+ * Above a store credit balance the shopper pays by card; above any other balance checkout stops the bag.
+ */
 export function bagCheck(
   balance: StorefrontBalance | null,
   bag: { totalCents: number; currency: string },
@@ -145,11 +150,13 @@ export function bagCheck(
   if (!balance || bag.currency !== shopCurrency) return null;
   const left = Math.max(0, balance.leftCents);
   const paid = Math.min(bag.totalCents, left);
+  const above = bag.totalCents > left ? money(bag.totalCents - left, shopCurrency) : null;
   return {
     paid: money(paid, shopCurrency),
     paidPercent: left > 0 ? Math.round((paid / left) * 100) : 100,
     leftAfter: money(left - paid, shopCurrency),
-    overBy: bag.totalCents > left ? money(bag.totalCents - left, shopCurrency) : null,
+    overBy: balance.storeCredit ? null : above,
+    paidByCard: balance.storeCredit ? above : null,
   };
 }
 

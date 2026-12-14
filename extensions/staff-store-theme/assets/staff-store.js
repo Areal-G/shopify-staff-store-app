@@ -151,6 +151,8 @@
       const note = el('p', 'ssa-over-text');
       note.append(el('span', 'ssa-chip ssa-over', 'Over'), ` This bag is ${check.overBy} more than you have left.`);
       block.append(note);
+    } else if (check.paidByCard) {
+      block.append(el('p', 'ssa-muted', `The other ${check.paidByCard} is paid by card at checkout.`));
     } else {
       block.append(el('p', 'ssa-accent-text', `${check.leftAfter} left after this order`));
     }
