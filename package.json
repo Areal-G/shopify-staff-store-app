@@ -25,7 +25,9 @@
     "test:integration": "vitest run --project integration",
     "test:function": "vitest run --project function",
     "dev:demo": "node scripts/demo.mjs dev",
-    "start:demo": "node scripts/demo.mjs start"
+    "start:demo": "node scripts/demo.mjs start",
+    "test:e2e": "npm run build && playwright test --project e2e",
+    "screenshots": "npm run build && playwright test --project screenshots"
   },
   "engines": {
     "node": ">=22.12"
