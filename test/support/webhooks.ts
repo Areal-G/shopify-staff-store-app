@@ -31,6 +31,7 @@ export function signedWebhookRequest(webhook: SignedWebhook): Request {
     'X-Shopify-API-Version': '2026-10',
     'X-Shopify-Webhook-Id': webhook.webhookId ?? randomUUID(),
     'X-Shopify-Triggered-At': new Date().toISOString(),
+    'Content-Length': String(Buffer.byteLength(body)),
   });
   if (webhook.eventId) headers.set('X-Shopify-Event-Id', webhook.eventId);
   return new Request(`http://localhost:3000/webhooks/${webhook.topic}`, { method: 'POST', headers, body });

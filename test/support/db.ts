@@ -14,10 +14,15 @@ export async function resetDatabase(): Promise<void> {
   if (list) await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${list} CASCADE`);
 }
 
-/** Empty tables, a new fake shop, and the shop row. Retries are fast so throttling tests stay quick. */
-export async function freshShop() {
+/**
+ * Empty tables, a new fake shop, and the shop row. Retries are fast so throttling tests stay quick.
+ * The demo shop's customers come pre-tagged (staff, b2b-gold); tests start from a shop where nobody is
+ * tagged yet unless they ask for the tags.
+ */
+export async function freshShop(options: { keepTags?: boolean } = {}) {
   await resetDatabase();
   const fake = resetDemoAdminApi(new FakeAdminApi());
+  if (!options.keepTags) for (const customer of fake.state.customers.values()) customer.tags = [];
   const admin = demoAdminClient();
   const shop = await ensureShop(DEMO_SHOP_DOMAIN, admin);
   return { fake, admin, shop };

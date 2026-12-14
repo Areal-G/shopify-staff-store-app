@@ -10,6 +10,8 @@ import { pushSnapshotsQuietly } from './allowances.server';
 import { audit } from './audit.server';
 import { bumpConfigVersion, currentFunctionConfig, pushFunctionConfigQuietly } from './sync.server';
 import { ConfigTooLargeError } from '../lib/function-config-builder';
+import { periodWindowAt } from '../lib/time-zones';
+import { adoptTaggedCustomers, GROUP_ORDER, reassignEmployees } from './membership.server';
 
 export type SaveResult<T> = { ok: true; value: T } | { ok: false; errors: FieldErrors };
 
@@ -25,15 +27,25 @@ function describeGroup(group: Pick<Group, 'allowanceCents' | 'period'>, currency
     : `${formatMinorPlain(group.allowanceCents, currency)} per ${group.period.toLowerCase()}`;
 }
 
-async function afterChange(shop: Shop, admin: AdminClient, groupId?: string) {
+async function afterChange(shop: Shop, admin: AdminClient, groupId?: string, movedEmployeeIds: string[] = []) {
   await pushFunctionConfigQuietly(shop, admin);
   if (groupId) await pushSnapshotsQuietly(shop, admin, { groupId });
+  if (movedEmployeeIds.length) await pushSnapshotsQuietly(shop, admin, { id: { in: movedEmployeeIds } });
+}
+
+/** Shopify's customer search can fail without undoing the save; Sync now is not needed, saving again retries. */
+async function adoptQuietly(shop: Shop, admin: AdminClient, actor: string, group: Group) {
+  try {
+    await adoptTaggedCustomers(shop, admin, actor, group);
+  } catch (error) {
+    console.error('[groups] could not look up customers already tagged', group.customerTag, error);
+  }
 }
 
 export async function listGroups(shopDomain: string) {
   return prisma.group.findMany({
     where: { shopDomain },
-    orderBy: [{ priority: 'asc' }, { name: 'asc' }],
+    orderBy: GROUP_ORDER,
     include: { _count: { select: { employees: { where: { status: 'ACTIVE' } } } } },
   });
 }
@@ -50,6 +62,9 @@ export async function saveGroup(
   input: GroupInput,
 ): Promise<SaveResult<Group>> {
   let group: Group;
+  let moved: string[] = [];
+  // Set inside the transaction callback, which TypeScript does not follow.
+  let lookForTaggedCustomers = false as boolean;
   try {
     group = await prisma.$transaction(async (tx) => {
       if (id) {
@@ -64,7 +79,22 @@ export async function saveGroup(
             );
           }
         }
+        if (existing.period !== input.period) {
+          // Spend in the current period would be split across two period keys, and the old period's store
+          // credit would still be valid while the new period issues more.
+          const current = periodWindowAt(new Date(), shop.timezone, existing.period).key;
+          const entries = await tx.ledgerEntry.count({
+            where: { shopDomain: shop.domain, periodKey: current, employee: { groupId: id } },
+          });
+          if (entries > 0) {
+            throw new FieldError(
+              'period',
+              'This period already has orders or top-ups. Change it after the period ends, or create a new group.',
+            );
+          }
+        }
         const updated = await tx.group.update({ where: { id }, data: input });
+        lookForTaggedCustomers = existing.customerTag !== updated.customerTag;
         await audit(tx, shop.domain, {
           actor,
           action: 'group.updated',
@@ -75,6 +105,8 @@ export async function saveGroup(
         });
         await bumpConfigVersion(shop.domain, tx);
         await currentFunctionConfig(shop, tx);
+        // A new priority can change which group wins for customers who carry two group tags.
+        moved = await reassignEmployees(tx, shop.domain, actor);
         return updated;
       }
       const created = await tx.group.create({ data: { ...input, shopDomain: shop.domain } });
@@ -88,6 +120,8 @@ export async function saveGroup(
       });
       await bumpConfigVersion(shop.domain, tx);
       await currentFunctionConfig(shop, tx);
+      moved = await reassignEmployees(tx, shop.domain, actor);
+      lookForTaggedCustomers = true;
       return created;
     });
   } catch (error) {
@@ -104,17 +138,30 @@ export async function saveGroup(
     }
     throw error;
   }
-  await afterChange(shop, admin, group.id);
+  await afterChange(shop, admin, group.id, moved);
+  if (lookForTaggedCustomers) await adoptQuietly(shop, admin, actor, group);
   return { ok: true, value: group };
 }
 
 export async function deleteGroup(shop: Shop, admin: AdminClient, actor: string, id: string): Promise<boolean> {
+  let moved: string[] = [];
   const deleted = await prisma.$transaction(async (tx) => {
     const group = await tx.group.findFirst({ where: { id, shopDomain: shop.domain } });
     if (!group) return null;
-    // Employees stay (with their history); without a group they have no allowance or limits.
-    await tx.employee.updateMany({ where: { groupId: id }, data: { status: 'INACTIVE' } });
+    const members = await tx.employee.findMany({ where: { groupId: id }, select: { id: true } });
     await tx.group.delete({ where: { id } });
+    // Employees stay with their history. Those carrying another group's tag move to it (as checkout will
+    // treat them); the others lose access.
+    moved = await reassignEmployees(
+      tx,
+      shop.domain,
+      actor,
+      members.map((member) => member.id),
+    );
+    await tx.employee.updateMany({
+      where: { id: { in: members.map((member) => member.id) }, groupId: null },
+      data: { status: 'INACTIVE' },
+    });
     await bumpConfigVersion(shop.domain, tx);
     await audit(tx, shop.domain, {
       actor,
@@ -126,7 +173,7 @@ export async function deleteGroup(shop: Shop, admin: AdminClient, actor: string,
     });
     return group;
   });
-  if (deleted) await afterChange(shop, admin);
+  if (deleted) await afterChange(shop, admin, undefined, moved);
   return deleted !== null;
 }
 

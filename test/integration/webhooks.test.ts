@@ -3,6 +3,8 @@ import { action as ordersCreate } from '../../app/routes/webhooks.orders.create'
 import { action as ordersCancelled } from '../../app/routes/webhooks.orders.cancelled';
 import { action as customersUpdate } from '../../app/routes/webhooks.customers.update';
 import { action as appUninstalled } from '../../app/routes/webhooks.app.uninstalled';
+import { action as customersCreate } from '../../app/routes/webhooks.customers.create';
+import { action as shopUpdate } from '../../app/routes/webhooks.shop.update';
 import { balanceFor } from '../../app/services/allowances.server';
 import { DEMO_SHOP_DOMAIN } from '../../app/services/demo.server';
 import type { FakeAdminApi } from '../../app/services/fake-admin';
@@ -75,7 +77,7 @@ describe('webhook authentication', () => {
     expect(await prisma.webhookDelivery.count()).toBe(0);
   });
 
-  it('rejects a body changed after signing', async () => {
+  it('rejects an HMAC that was not computed over this body', async () => {
     const status = await deliver(ordersCreate, {
       topic: 'orders/create',
       shop: SHOP,
@@ -83,6 +85,19 @@ describe('webhook authentication', () => {
       hmac: 'dGhpcyBpcyBub3QgdGhlIHJpZ2h0IGhtYWM=',
     });
     expect(status).toBe(401);
+    expect(await prisma.webhookDelivery.count()).toBe(0);
+  });
+
+  it('rejects a signed body sent to a route for another topic', async () => {
+    // The HMAC covers the body only; the topic header must match the route.
+    const status = await deliver(ordersCreate, { topic: 'orders/cancelled', shop: SHOP, payload: order(1001, '1.00') });
+    expect(status).toBe(400);
+    expect(await prisma.ledgerEntry.count()).toBe(0);
+  });
+
+  it('refuses a body larger than 5 MB before reading it', async () => {
+    const big = { ...order(1001, '120.00'), note: 'x'.repeat(5 * 1024 * 1024) };
+    expect(await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: big })).toBe(413);
   });
 });
 
@@ -143,7 +158,21 @@ describe('orders/create', () => {
 
   it('uses the event id when Shopify sends one', async () => {
     await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: order(1004, '10.00'), eventId: 'ev-1' });
-    expect(await prisma.webhookDelivery.findMany()).toMatchObject([{ id: 'ev-1', topic: 'orders/create' }]);
+    expect(await prisma.webhookDelivery.findMany()).toMatchObject([
+      { id: 'orders/create:ev-1', topic: 'orders/create' },
+    ]);
+  });
+
+  it('does not mistake another topic with the same event id for a duplicate', async () => {
+    await deliver(ordersCreate, { topic: 'orders/create', shop: SHOP, payload: order(1004, '10.00'), eventId: 'ev-2' });
+    await deliver(customersUpdate, {
+      topic: 'customers/update',
+      shop: SHOP,
+      payload: { id: 7002, email: 'ben@x.example', tags: 'staff', updated_at: '2026-12-10T10:00:00Z' },
+      eventId: 'ev-2',
+    });
+    expect(await prisma.webhookDelivery.count()).toBe(2);
+    expect(await prisma.employee.count({ where: { customerId: BEN } })).toBe(1);
   });
 
   it('ignores customers who are not employees, guests and zero orders', async () => {
@@ -214,6 +243,7 @@ describe('customers/update', () => {
     id,
     admin_graphql_api_id: `gid://shopify/Customer/${id}`,
     email,
+    verified_email: true,
     first_name: 'Ben',
     last_name: 'Okafor',
     tags,
@@ -284,6 +314,85 @@ describe('customers/update', () => {
     expect(await prisma.employee.count()).toBe(2);
   });
 
+  it('does not link by an email the customer has not confirmed', async () => {
+    // Anyone can sign up on the storefront with a colleague's address.
+    const carla = await prisma.employee.create({
+      data: { shopDomain: SHOP, email: 'carla@fernhill.example', groupId: ctx.staff.id },
+    });
+    await deliver(customersUpdate, {
+      topic: 'customers/update',
+      shop: SHOP,
+      payload: { ...customer(9101, 'staff', '2026-12-11T09:00:00Z', 'carla@fernhill.example'), verified_email: false },
+    });
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: carla.id } })).toMatchObject({ customerId: null });
+    // The tagged customer still joins (checkout applies the group from the tag), without taking Carla's email.
+    expect(
+      await prisma.employee.findFirstOrThrow({ where: { customerId: 'gid://shopify/Customer/9101' } }),
+    ).toMatchObject({ email: null, status: 'ACTIVE' });
+  });
+
+  it('leaves an email that belongs to another employee with them', async () => {
+    await deliver(customersUpdate, {
+      topic: 'customers/update',
+      shop: SHOP,
+      payload: customer(9102, 'staff', '2026-12-11T09:00:00Z', 'ana.silva@fernhill.example'),
+    });
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ctx.ana.id } })).toMatchObject({
+      email: 'ana.silva@fernhill.example',
+      customerId: ANA,
+    });
+    expect(
+      await prisma.employee.findFirstOrThrow({ where: { customerId: 'gid://shopify/Customer/9102' } }),
+    ).toMatchObject({ email: null });
+  });
+
+  it('moves an employee to a group with a lower priority number when they gain its tag', async () => {
+    // Checkout applies the first group by priority; the ledger must count against the same group.
+    await deliver(customersUpdate, {
+      topic: 'customers/update',
+      shop: SHOP,
+      payload: customer(7001, 'staff, b2b-gold', '2026-12-11T10:00:00Z', 'ana.silva@fernhill.example'),
+    });
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ctx.ana.id } })).toMatchObject({
+      groupId: ctx.gold.id,
+      status: 'ACTIVE',
+    });
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'employee.group_changed' } })).toMatchObject({
+      summary: 'ana.silva@fernhill.example moved from Staff to Trade gold',
+    });
+  });
+
+  it('gives access back when the tag returns', async () => {
+    await deliver(customersUpdate, {
+      topic: 'customers/update',
+      shop: SHOP,
+      payload: customer(7001, '', '2026-12-11T10:00:00Z', 'ana.silva@fernhill.example'),
+    });
+    await deliver(customersUpdate, {
+      topic: 'customers/update',
+      shop: SHOP,
+      payload: customer(7001, 'staff', '2026-12-11T11:00:00Z', 'ana.silva@fernhill.example'),
+    });
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ctx.ana.id } })).toMatchObject({
+      groupId: ctx.staff.id,
+      status: 'ACTIVE',
+    });
+  });
+
+  it('handles customers/create the same way', async () => {
+    expect(
+      await deliver(customersCreate, {
+        topic: 'customers/create',
+        shop: SHOP,
+        payload: customer(9103, 'staff', '2026-12-11T09:00:00Z'),
+      }),
+    ).toBe(200);
+    expect(await prisma.employee.findFirst({ where: { customerId: 'gid://shopify/Customer/9103' } })).toMatchObject({
+      groupId: ctx.staff.id,
+      status: 'ACTIVE',
+    });
+  });
+
   it('ignores customers without a group tag', async () => {
     await deliver(customersUpdate, {
       topic: 'customers/update',
@@ -291,6 +400,45 @@ describe('customers/update', () => {
       payload: customer(7016, 'newsletter', '2026-12-11T09:00:00Z'),
     });
     expect(await prisma.employee.count()).toBe(1);
+  });
+});
+
+describe('shop/update', () => {
+  let ctx: Awaited<ReturnType<typeof seed>>;
+  beforeEach(async () => {
+    ctx = await seed();
+  });
+
+  it('follows a new currency or time zone and sends the rules again', async () => {
+    const validationId = 'gid://shopify/Validation/1';
+    fake.state.validations.set(validationId, {
+      id: validationId,
+      functionHandle: 'staff-store-validation',
+      title: 'x',
+      enabled: true,
+      blockOnFailure: true,
+      metafields: new Map(),
+    } as never);
+    await prisma.shop.update({ where: { domain: SHOP }, data: { validationId, validationEnabled: true } });
+    const payload = { id: 1, currency: 'CAD', iana_timezone: 'America/Toronto' };
+    expect(await deliver(shopUpdate, { topic: 'shop/update', shop: SHOP, payload })).toBe(200);
+    expect(await prisma.shop.findUniqueOrThrow({ where: { domain: SHOP } })).toMatchObject({
+      currency: 'CAD',
+      timezone: 'America/Toronto',
+      configVersion: ctx.shop.configVersion + 1,
+    });
+    expect(fake.metafield(validationId, 'config')).toMatchObject({ currency: 'CAD' });
+    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ currency: 'CAD' });
+  });
+
+  it('ignores an update that changes neither, and a time zone it does not know', async () => {
+    const payload = { id: 1, currency: 'USD', iana_timezone: 'Mars/Olympus' };
+    await deliver(shopUpdate, { topic: 'shop/update', shop: SHOP, payload });
+    expect(await prisma.shop.findUniqueOrThrow({ where: { domain: SHOP } })).toMatchObject({
+      currency: 'USD',
+      timezone: 'America/New_York',
+    });
+    expect(await prisma.auditEvent.count({ where: { action: 'shop.updated' } })).toBe(0);
   });
 });
 

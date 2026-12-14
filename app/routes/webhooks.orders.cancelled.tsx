@@ -1,13 +1,12 @@
 import type { ActionFunctionArgs } from 'react-router';
-import { authenticate } from '../shopify.server';
 import { adminForWebhook } from '../services/context.server';
-import { handleOrderCancelled, type OrderPayload } from '../services/webhooks.server';
+import { receiveWebhook } from '../services/webhook-request.server';
 import { respond } from '../services/webhook-response.server';
+import { handleOrderCancelled, type OrderPayload } from '../services/webhooks.server';
 
-// orders/cancelled: verified by authenticate.webhook (HMAC; 401 when it does not match), applied once per event.
+// orders/cancelled: HMAC, topic and size checked by receiveWebhook; applied once per delivery.
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const context = await authenticate.webhook(request);
-  const delivery = { id: context.eventId ?? context.webhookId, shop: context.shop, topic: 'orders/cancelled' };
+  const { context, delivery } = await receiveWebhook(request, 'orders/cancelled');
   return respond(
     delivery,
     await handleOrderCancelled(delivery, context.payload as OrderPayload, adminForWebhook(context.admin)),

@@ -39,9 +39,19 @@ api_version = "2026-10"
   topics = ["orders/cancelled"]
   uri = "/webhooks/orders/cancelled"
 
+  # customers/create too: a customer can be created already carrying a group tag.
+  [[webhooks.subscriptions]]
+  topics = ["customers/create"]
+  uri = "/webhooks/customers/create"
+
   [[webhooks.subscriptions]]
   topics = ["customers/update"]
   uri = "/webhooks/customers/update"
+
+  # The shop's currency and time zone feed every amount and period.
+  [[webhooks.subscriptions]]
+  topics = ["shop/update"]
+  uri = "/webhooks/shop/update"
 
   # Mandatory privacy compliance topics.
   [[webhooks.subscriptions]]

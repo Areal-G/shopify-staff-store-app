@@ -12,7 +12,10 @@ describe('demo data', () => {
     expect(shop).toMatchObject({ validationEnabled: true, currency: 'USD', timezone: 'America/New_York' });
     expect(await prisma.group.count()).toBe(3);
     expect(await prisma.accessRule.count()).toBe(3);
-    expect(await prisma.employee.count({ where: { status: 'ACTIVE' } })).toBe(13);
+    // 12 imported, Kofi and Lucia (already tagged staff) and Omar (b2b-gold) found when their groups were
+    // created, and Priya tagged in Shopify.
+    expect(await prisma.employee.count({ where: { status: 'ACTIVE' } })).toBe(16);
+    expect(await prisma.employee.count({ where: { groupId: null } })).toBe(0);
 
     const fake = demoAdminApi();
     const config = readFunctionConfig(fake.metafield(shop.validationId ?? '', 'config'));

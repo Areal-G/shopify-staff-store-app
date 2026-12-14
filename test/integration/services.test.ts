@@ -7,8 +7,11 @@ import {
   addManualEntry,
   balanceFor,
   issueGroupStoreCredit,
+  pushAllowanceSnapshots,
+  pushSnapshotsQuietly,
   resolveUnknownStoreCredit,
 } from '../../app/services/allowances.server';
+import { periodWindowAt } from '../../app/lib/time-zones';
 import { importEmployees, removeAccess } from '../../app/services/employees.server';
 import type { FakeAdminApi } from '../../app/services/fake-admin';
 import { deleteGroup, saveGroup, saveRule } from '../../app/services/groups.server';
@@ -52,6 +55,8 @@ async function importCsv(csv: string, createMissingCustomers = false) {
 beforeEach(async () => {
   ({ fake, admin, shop } = await freshShop());
 });
+
+const periodKeyNow = () => periodWindowAt(new Date(), shop.timezone, 'QUARTER').key;
 
 describe('groups and access rules', () => {
   it('creates a group, audits it and pushes the config once checkout rules are on', async () => {
@@ -133,6 +138,77 @@ describe('groups and access rules', () => {
     expect(parsed).toMatchObject({ ok: false, errors: { collectionIds: 'One of the collections no longer exists' } });
   });
 
+  it('adds customers who already carry the tag when a group is created', async () => {
+    const tagged = await freshShop({ keepTags: true });
+    ({ fake, admin, shop } = tagged);
+    await createGroup();
+    // The demo shop has 12 customers tagged staff.
+    expect(await prisma.employee.count({ where: { status: 'ACTIVE' } })).toBe(12);
+    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ groupTag: 'staff', remainingCents: 50000 });
+    expect(await prisma.auditEvent.findFirst({ where: { action: 'group.customers_found' } })).toMatchObject({
+      summary: 'Found 12 Shopify customers already tagged "staff"; 12 added as employees',
+    });
+  });
+
+  it('moves employees when a priority change makes another group win', async () => {
+    const staff = await createGroup({ priority: '20' });
+    const gold = await createGroup({ name: 'Gold', customerTag: 'gold', priority: '30', allowance: '' });
+    const ana = await prisma.employee.create({
+      data: {
+        shopDomain: shop.domain,
+        email: 'a@x.example',
+        customerId: ANA,
+        groupId: staff.id,
+        tags: ['staff', 'gold'],
+      },
+    });
+    const parsed = parseGroupForm(
+      form({ name: 'Gold', customerTag: 'gold', priority: '10', period: 'QUARTER' }),
+      'USD',
+    );
+    if (!parsed.ok) throw new Error('form');
+    await saveGroup(shop, admin, ACTOR, gold.id, parsed.data);
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ana.id } })).toMatchObject({ groupId: gold.id });
+  });
+
+  it('does not change a group period in the middle of one that has spend', async () => {
+    const group = await createGroup();
+    const employee = await prisma.employee.create({
+      data: { shopDomain: shop.domain, email: 'a@x.example', customerId: ANA, groupId: group.id, tags: ['staff'] },
+    });
+    await addManualEntry(
+      shop,
+      admin,
+      ACTOR,
+      { employeeId: employee.id, kind: 'TOP_UP', amountCents: 1000, note: 'Boots', idempotencyKey: 'k1' },
+      new Date(),
+    );
+    const parsed = parseGroupForm(form({ name: 'Staff', customerTag: 'staff', period: 'MONTH' }), 'USD');
+    if (!parsed.ok) throw new Error('form');
+    const result = await saveGroup(shop, admin, ACTOR, group.id, parsed.data);
+    expect(result).toMatchObject({ ok: false, errors: { period: expect.stringContaining('already has orders') } });
+    expect((await prisma.group.findUniqueOrThrow({ where: { id: group.id } })).period).toBe('QUARTER');
+  });
+
+  it('deleting a group moves employees who carry another group tag, and keeps the rest without access', async () => {
+    const staff = await createGroup();
+    const gold = await createGroup({ name: 'Gold', customerTag: 'gold', priority: '30', allowance: '' });
+    const both = await prisma.employee.create({
+      data: {
+        shopDomain: shop.domain,
+        email: 'b@x.example',
+        customerId: BEN,
+        groupId: staff.id,
+        tags: ['staff', 'gold'],
+      },
+    });
+    await deleteGroup(shop, admin, ACTOR, staff.id);
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: both.id } })).toMatchObject({
+      groupId: gold.id,
+      status: 'ACTIVE',
+    });
+  });
+
   it('deleting a group keeps its employees, without access', async () => {
     const group = await createGroup();
     const employee = await prisma.employee.create({
@@ -199,6 +275,15 @@ describe('checkout rules', () => {
 });
 
 describe('employee import', () => {
+  it('does not link a customer whose email was never confirmed', async () => {
+    await createGroup();
+    const ana = fake.customer(ANA);
+    if (ana) ana.verifiedEmail = false;
+    const outcome = await importCsv('email,group\nana.silva@fernhill.example,Staff');
+    expect(outcome.failed).toMatchObject([{ line: 2, message: expect.stringContaining('never confirmed') }]);
+    expect(fake.customer(ANA)?.tags).toEqual([]);
+  });
+
   it('links existing customers by email, creates missing ones when asked, and tags them', async () => {
     await createGroup();
     const outcome = await importCsv(
@@ -264,6 +349,50 @@ describe('employee import', () => {
     expect(await removeAccess(shop, admin, ACTOR, ben.id)).toBe(true);
     expect(fake.customer(BEN)?.tags).toEqual([]);
     expect(await prisma.employee.findUniqueOrThrow({ where: { id: ben.id } })).toMatchObject({ status: 'INACTIVE' });
+  });
+});
+
+describe('allowance snapshots', () => {
+  async function staffEmployee() {
+    const group = await createGroup();
+    return prisma.employee.create({
+      data: { shopDomain: shop.domain, email: 'a@x.example', customerId: ANA, groupId: group.id, tags: ['staff'] },
+    });
+  }
+
+  it('writes the balance again when an order lands while it is being sent', async () => {
+    const employee = await staffEmployee();
+    let raced = false;
+    const racing: AdminClient = {
+      request: async (query, variables, options) => {
+        const data = await admin.request(query, variables, options);
+        if (!raced && query.includes('metafieldsSet')) {
+          raced = true;
+          await prisma.ledgerEntry.create({
+            data: {
+              shopDomain: shop.domain,
+              employeeId: employee.id,
+              periodKey: periodKeyNow(),
+              kind: 'SPEND',
+              amountCents: -12000,
+              currency: 'USD',
+              actor: 'webhook:orders/create',
+              idempotencyKey: 'spend:race',
+            },
+          });
+        }
+        return data as never;
+      },
+    };
+    await pushAllowanceSnapshots(shop, racing, { id: employee.id });
+    expect(fake.metafield(ANA, 'allowance')).toMatchObject({ remainingCents: 38000 });
+  });
+
+  it('flags a balance that could not be sent, for Sync now', async () => {
+    const employee = await staffEmployee();
+    fake.failNext('http-500', 'http-500', 'http-500', 'http-500', 'http-500');
+    await pushSnapshotsQuietly(shop, admin, { id: employee.id });
+    expect((await prisma.shop.findUniqueOrThrow({ where: { domain: shop.domain } })).snapshotsFailedAt).not.toBeNull();
   });
 });
 

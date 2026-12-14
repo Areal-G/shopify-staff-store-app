@@ -3,6 +3,7 @@
 
 import { Prisma } from '@prisma/client';
 import { audit } from './audit.server';
+import { redactedCustomerMarker } from './membership.server';
 import { customerGid, processOnce, type Delivery, type WebhookOutcome } from './webhooks.server';
 
 export interface CustomerPrivacyPayload {
@@ -90,15 +91,24 @@ export async function handleCustomerRedact(
   return processOnce(delivery, async (tx) => {
     const shop = await tx.shop.findUnique({ where: { domain: delivery.shop } });
     if (!shop) return 'ignored';
+    const payloadCustomerId = customerGid(payload.customer?.id);
+    // Copies prepared for earlier data requests go whether or not the customer was an employee.
+    const customerIds = [payloadCustomerId].filter((id): id is string => id !== null);
     const employee = await findEmployee(tx, shop.domain, payload);
-    if (!employee) return 'ignored';
+    if (employee?.customerId) customerIds.push(employee.customerId);
+    const removedCopies = await tx.dataRequest.deleteMany({
+      where: { shopDomain: shop.domain, customerId: { in: customerIds } },
+    });
+    if (!employee) return removedCopies.count > 0 ? 'processed' : 'ignored';
+    const linkedTo = employee.customerId ?? payloadCustomerId;
     await tx.employee.update({
       where: { id: employee.id },
       data: {
         email: null,
         firstName: null,
         lastName: null,
-        customerId: null,
+        // Only a one-way hash stays, so later webhooks for this customer are ignored (see membership.server).
+        customerId: linkedTo ? redactedCustomerMarker(linkedTo) : null,
         tags: [],
         groupId: null,
         status: 'REDACTED',
@@ -109,9 +119,6 @@ export async function handleCustomerRedact(
     await tx.auditEvent.updateMany({
       where: { shopDomain: shop.domain, subjectType: 'employee', subjectId: employee.id },
       data: { summary: 'Details removed at the customer’s request', detail: Prisma.DbNull },
-    });
-    await tx.dataRequest.deleteMany({
-      where: { shopDomain: shop.domain, customerId: employee.customerId ?? '__none__' },
     });
     await audit(tx, shop.domain, {
       actor: 'webhook:customers/redact',
@@ -124,9 +131,17 @@ export async function handleCustomerRedact(
   });
 }
 
-/** 48 hours after uninstall: everything stored for the shop goes. */
+/**
+ * 48 hours after uninstall: everything stored for the shop goes. A shop that is installed (no app/uninstalled
+ * since its last install) is never deleted, whatever the request says.
+ */
 export async function handleShopRedact(delivery: Delivery): Promise<WebhookOutcome> {
   return processOnce(delivery, async (tx) => {
+    const shop = await tx.shop.findUnique({ where: { domain: delivery.shop } });
+    if (shop && !shop.uninstalledAt) {
+      console.warn(`[privacy] shop/redact for ${delivery.shop}, which is installed; nothing was deleted`);
+      return 'ignored';
+    }
     await tx.session.deleteMany({ where: { shop: delivery.shop } });
     const deleted = await tx.shop.deleteMany({ where: { domain: delivery.shop } });
     // The delivery log is the last trace of the shop; keep only this delivery's row, which makes a retry a no-op.

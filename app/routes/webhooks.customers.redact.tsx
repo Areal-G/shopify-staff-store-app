@@ -1,11 +1,10 @@
 import type { ActionFunctionArgs } from 'react-router';
-import { authenticate } from '../shopify.server';
 import { handleCustomerRedact, type CustomerPrivacyPayload } from '../services/privacy.server';
+import { receiveWebhook } from '../services/webhook-request.server';
 import { respond } from '../services/webhook-response.server';
 
-// customers/redact: verified by authenticate.webhook (HMAC; 401 when it does not match), applied once per event.
+// customers/redact (privacy): HMAC, topic, size and the shop named in the body checked by receiveWebhook.
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const context = await authenticate.webhook(request);
-  const delivery = { id: context.eventId ?? context.webhookId, shop: context.shop, topic: 'customers/redact' };
+  const { context, delivery } = await receiveWebhook(request, 'customers/redact', { compliance: true });
   return respond(delivery, await handleCustomerRedact(delivery, context.payload as CustomerPrivacyPayload));
 };

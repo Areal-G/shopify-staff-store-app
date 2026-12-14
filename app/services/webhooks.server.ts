@@ -10,6 +10,9 @@ import { periodWindowAt } from '../lib/time-zones';
 import type { AdminClient } from './admin-client.server';
 import { pushSnapshotsQuietly } from './allowances.server';
 import { audit } from './audit.server';
+import { bumpConfigVersion, pushFunctionConfigQuietly } from './sync.server';
+import { isValidTimeZone } from '../lib/time-zones';
+import { GROUP_ORDER, groupForTags, reassignEmployees, redactedCustomerMarker } from './membership.server';
 
 export type WebhookOutcome = 'processed' | 'ignored' | 'duplicate';
 
@@ -210,6 +213,7 @@ export interface CustomerPayload {
   first_name?: string | null;
   last_name?: string | null;
   tags?: string | null;
+  verified_email?: boolean;
   updated_at?: string;
 }
 
@@ -218,8 +222,9 @@ export function parseTags(tags: string | null | undefined): string[] {
 }
 
 /**
- * Re-reads the customer's tags: the first group (by priority) whose tag they carry becomes their group.
- * Tagging a customer "staff" in the Shopify admin is enough to add them; removing the tag removes access.
+ * customers/create and customers/update. Stores the customer's tags; the first group (by priority) whose tag
+ * they carry becomes their group, the same choice the Function makes at checkout. Tagging a customer
+ * "staff" in the Shopify admin is enough to add them; removing the tag removes access.
  */
 export async function handleCustomerUpdated(
   delivery: Delivery,
@@ -232,46 +237,44 @@ export async function handleCustomerUpdated(
     touched.shop = shop;
     const customerId = customerGid(payload.admin_graphql_api_id ?? payload.id);
     if (!shop || !customerId) return 'ignored';
+    const redacted = await tx.employee.findUnique({
+      where: { shopDomain_customerId: { shopDomain: shop.domain, customerId: redactedCustomerMarker(customerId) } },
+    });
+    if (redacted) return 'ignored';
 
     const tags = parseTags(payload.tags);
     const updatedAt = payload.updated_at ? new Date(payload.updated_at) : null;
     const email = payload.email?.trim().toLowerCase() || null;
-    const groups = await tx.group.findMany({
-      where: { shopDomain: shop.domain },
-      orderBy: [{ priority: 'asc' }, { name: 'asc' }],
-    });
-    const group = groups.find((candidate) => tags.includes(candidate.customerTag)) ?? null;
+    const groups = await tx.group.findMany({ where: { shopDomain: shop.domain }, orderBy: GROUP_ORDER });
+    const group = groupForTags(groups, tags);
 
     let employee = await tx.employee.findUnique({
       where: { shopDomain_customerId: { shopDomain: shop.domain, customerId } },
-      include: { group: true },
     });
-    // An employee imported before their customer account existed is linked by email.
-    if (!employee && email) {
-      const byEmail = await tx.employee.findUnique({
-        where: { shopDomain_email: { shopDomain: shop.domain, email } },
-        include: { group: true },
-      });
-      if (byEmail && !byEmail.customerId) employee = byEmail;
-    }
+    // An employee imported before their customer account existed is linked by email, but only once the
+    // customer has confirmed the address: anyone can sign up on the storefront with someone else's email.
+    const owner = email
+      ? await tx.employee.findUnique({ where: { shopDomain_email: { shopDomain: shop.domain, email } } })
+      : null;
+    if (!employee && owner && !owner.customerId && payload.verified_email === true) employee = owner;
     if (!employee && !group) return 'ignored';
-    if (employee?.status === 'REDACTED') return 'ignored';
     // Deliveries can arrive out of order; never let an older update overwrite a newer one.
     if (employee?.customerUpdatedAt && updatedAt && updatedAt <= employee.customerUpdatedAt) return 'ignored';
 
-    const status = group ? 'ACTIVE' : 'INACTIVE';
+    // An email that belongs to another employee stays with them.
+    const emailFree = !owner || owner.id === employee?.id;
     const actor = `webhook:${delivery.topic}`;
     if (!employee) {
       const created = await tx.employee.create({
         data: {
           shopDomain: shop.domain,
           customerId,
-          email,
+          email: emailFree ? email : null,
           firstName: payload.first_name ?? null,
           lastName: payload.last_name ?? null,
           tags,
           groupId: group?.id ?? null,
-          status,
+          status: 'ACTIVE',
           customerUpdatedAt: updatedAt,
         },
       });
@@ -280,45 +283,71 @@ export async function handleCustomerUpdated(
         action: 'employee.added_by_tag',
         subjectType: 'employee',
         subjectId: created.id,
-        summary: `${email ?? customerId} was tagged "${group?.customerTag ?? ''}" in Shopify and joined ${group?.name ?? 'a group'}`,
+        summary: `${created.email ?? customerId} was tagged "${group?.customerTag ?? ''}" in Shopify and joined ${group?.name ?? 'a group'}`,
       });
       touched.employeeId = created.id;
       return 'processed';
     }
 
-    // Keep the employee's group while it is still among their tags; otherwise take the best match.
-    const keepGroup = employee.group && tags.includes(employee.group.customerTag) ? employee.group : group;
-    const nextStatus = keepGroup ? 'ACTIVE' : 'INACTIVE';
     await tx.employee.update({
       where: { id: employee.id },
       data: {
         customerId,
         tags,
-        email: email ?? employee.email,
+        email: email && emailFree ? email : employee.email,
         firstName: payload.first_name ?? employee.firstName,
         lastName: payload.last_name ?? employee.lastName,
-        groupId: keepGroup?.id ?? employee.groupId,
-        status: nextStatus,
         customerUpdatedAt: updatedAt ?? employee.customerUpdatedAt,
       },
     });
-    if (keepGroup?.id !== employee.groupId || nextStatus !== employee.status) {
-      await audit(tx, shop.domain, {
-        actor,
-        action: nextStatus === 'ACTIVE' ? 'employee.group_changed' : 'employee.access_lost',
-        subjectType: 'employee',
-        subjectId: employee.id,
-        summary:
-          nextStatus === 'ACTIVE'
-            ? `${employee.email ?? customerId} is now in ${keepGroup?.name ?? ''} (tags changed in Shopify)`
-            : `${employee.email ?? customerId} no longer has a group tag in Shopify and lost access`,
-        detail: { tags },
-      });
-    }
+    await reassignEmployees(tx, shop.domain, actor, [employee.id]);
     touched.employeeId = employee.id;
     return 'processed';
   });
   if (touched.shop && touched.employeeId) await pushSnapshotsQuietly(touched.shop, admin, { id: touched.employeeId });
+  return outcome;
+}
+
+// shop/update
+
+export interface ShopPayload {
+  currency?: string;
+  iana_timezone?: string;
+}
+
+/**
+ * The shop's currency and time zone feed every amount and period. When the store changes either, the rules
+ * and every balance are sent to Shopify again so checkout and the app keep agreeing.
+ */
+export async function handleShopUpdated(
+  delivery: Delivery,
+  payload: ShopPayload,
+  admin: AdminClient | null,
+): Promise<WebhookOutcome> {
+  let changed: Shop | null = null;
+  const outcome = await processOnce(delivery, async (tx) => {
+    const shop = await shopRow(tx, delivery.shop);
+    if (!shop) return 'ignored';
+    const currency = payload.currency && /^[A-Z]{3}$/.test(payload.currency) ? payload.currency : shop.currency;
+    const timezone =
+      payload.iana_timezone && isValidTimeZone(payload.iana_timezone) ? payload.iana_timezone : shop.timezone;
+    if (currency === shop.currency && timezone === shop.timezone) return 'ignored';
+    changed = await tx.shop.update({ where: { domain: shop.domain }, data: { currency, timezone } });
+    await bumpConfigVersion(shop.domain, tx);
+    await audit(tx, shop.domain, {
+      actor: `webhook:${delivery.topic}`,
+      action: 'shop.updated',
+      subjectType: 'shop',
+      summary: `The store's settings changed in Shopify: currency ${currency}, time zone ${timezone}`,
+      detail: { before: { currency: shop.currency, timezone: shop.timezone }, after: { currency, timezone } },
+    });
+    return 'processed';
+  });
+  const updated = changed as Shop | null;
+  if (updated && admin) {
+    await pushFunctionConfigQuietly(updated, admin);
+    await pushSnapshotsQuietly(updated, admin, {});
+  }
   return outcome;
 }
 

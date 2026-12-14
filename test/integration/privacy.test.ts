@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { action as dataRequest } from '../../app/routes/webhooks.customers.data_request';
 import { action as customerRedact } from '../../app/routes/webhooks.customers.redact';
 import { action as shopRedact } from '../../app/routes/webhooks.shop.redact';
+import { action as customersUpdate } from '../../app/routes/webhooks.customers.update';
 import { DEMO_SHOP_DOMAIN } from '../../app/services/demo.server';
 import { freshShop, prisma } from '../support/db';
 import { deliver } from '../support/webhooks';
@@ -99,10 +100,12 @@ describe('customers/redact', () => {
       email: null,
       firstName: null,
       lastName: null,
-      customerId: null,
       tags: [],
       status: 'REDACTED',
     });
+    // Only a one-way hash of the customer id stays, so later webhooks for them are recognised.
+    expect(ana.customerId).toMatch(/^redacted:[0-9a-f]{40}$/);
+    expect(ana.customerId).not.toContain('7001');
     expect(await prisma.ledgerEntry.findFirstOrThrow()).toMatchObject({ amountCents: 2500, note: null });
     const audit = await prisma.auditEvent.findFirstOrThrow({
       where: { subjectId: ctx.ana.id, subjectType: 'employee' },
@@ -113,23 +116,70 @@ describe('customers/redact', () => {
       employees: await prisma.employee.findMany(),
       ledger: await prisma.ledgerEntry.findMany(),
       audit: await prisma.auditEvent.findMany(),
+      dataRequests: await prisma.dataRequest.findMany(),
     });
     expect(everything).not.toMatch(/ana\.silva|Silva|boots/);
+  });
+
+  it('deletes copies made for earlier data requests, also for a customer matched by email only', async () => {
+    await prisma.employee.update({ where: { id: ctx.ana.id }, data: { customerId: null } });
+    const request = { ...privacyPayload, data_request: { id: 77 } };
+    await deliver(dataRequest, { topic: 'customers/data_request', shop: SHOP, payload: request });
+    expect(await prisma.dataRequest.count()).toBe(1);
+    await deliver(customerRedact, { topic: 'customers/redact', shop: SHOP, payload: privacyPayload });
+    expect(await prisma.dataRequest.count()).toBe(0);
+    expect(JSON.stringify(await prisma.employee.findMany())).not.toMatch(/ana|Silva/i);
+  });
+
+  it('does not bring a redacted customer back when Shopify sends an update for them', async () => {
+    await deliver(customerRedact, { topic: 'customers/redact', shop: SHOP, payload: privacyPayload });
+    await deliver(customersUpdate, {
+      topic: 'customers/update',
+      shop: SHOP,
+      payload: {
+        id: 7001,
+        email: 'ana.silva@fernhill.example',
+        verified_email: true,
+        first_name: 'Ana',
+        tags: 'staff',
+        updated_at: '2026-12-13T10:00:00Z',
+      },
+    });
+    expect(await prisma.employee.count()).toBe(1);
+    expect(JSON.stringify(await prisma.employee.findMany())).not.toMatch(/ana|Silva/i);
+  });
+
+  it('refuses a privacy request whose body names another shop', async () => {
+    const payload = { ...privacyPayload, shop_domain: 'someone-else.myshopify.com' };
+    expect(await deliver(customerRedact, { topic: 'customers/redact', shop: SHOP, payload })).toBe(400);
+    expect(await prisma.employee.findUniqueOrThrow({ where: { id: ctx.ana.id } })).toMatchObject({
+      email: 'ana.silva@fernhill.example',
+    });
   });
 
   it('is a no-op the second time and for unknown customers', async () => {
     const webhook = { topic: 'customers/redact', shop: SHOP, payload: privacyPayload, webhookId: 'r1' };
     await deliver(customerRedact, webhook);
     expect(await deliver(customerRedact, webhook)).toBe(200);
+    expect(await prisma.auditEvent.count({ where: { action: 'privacy.customer_redacted' } })).toBe(1);
     const unknown = { ...privacyPayload, customer: { id: 123, email: 'x@example.com' } };
     expect(await deliver(customerRedact, { topic: 'customers/redact', shop: SHOP, payload: unknown })).toBe(200);
+    expect(await prisma.auditEvent.count({ where: { action: 'privacy.customer_redacted' } })).toBe(1);
   });
 });
 
 describe('shop/redact', () => {
   beforeEach(seed);
 
-  it('deletes everything stored for the shop', async () => {
+  it('never deletes a shop that is still installed', async () => {
+    const payload = { shop_id: 1, shop_domain: SHOP };
+    expect(await deliver(shopRedact, { topic: 'shop/redact', shop: SHOP, payload })).toBe(200);
+    expect(await prisma.shop.count()).toBe(1);
+    expect(await prisma.employee.count()).toBe(1);
+  });
+
+  it('deletes everything stored for the shop after it was uninstalled', async () => {
+    await prisma.shop.update({ where: { domain: SHOP }, data: { uninstalledAt: new Date() } });
     await prisma.session.create({
       data: { id: 'offline_x', shop: SHOP, state: 's', isOnline: false, accessToken: 't' },
     });
