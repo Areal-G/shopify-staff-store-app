@@ -459,6 +459,40 @@ export function TabLinks({
   );
 }
 
+/** A compact select in a filter bar that applies itself as soon as it changes (it sits in a GET form). */
+export function FilterSelect({
+  name,
+  label,
+  icon,
+  value,
+  options,
+}: {
+  name: string;
+  label: string;
+  icon?: IconName;
+  value: string;
+  options: readonly { value: string; label: string }[];
+}) {
+  return (
+    <label className="search filter-select">
+      {icon ? <Icon name={icon} size={14} /> : <span className="mut">{label}:</span>}
+      <select
+        name={name}
+        aria-label={label}
+        defaultValue={value}
+        className="bare-select"
+        onChange={(event) => event.currentTarget.form?.requestSubmit()}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** A "…" or labelled menu that opens on click, built on <details> so it works without JavaScript. */
 export function Menu({ label, icon, children }: { label: ReactNode; icon?: IconName; children: ReactNode }) {
   return (

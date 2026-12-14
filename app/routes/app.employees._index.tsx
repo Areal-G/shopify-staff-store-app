@@ -2,7 +2,18 @@ import { useEffect, useState } from 'react';
 import type { ActionFunctionArgs, LoaderFunctionArgs } from 'react-router';
 import { data, Form, Link, useActionData, useLoaderData, useNavigation, useSearchParams } from 'react-router';
 import { DownloadButton } from '../components/DownloadButton';
-import { Avatar, Bar, Checkbox, Chip, EmptyState, Icon, PageHeader, TabLinks, usageTone } from '../components/ui';
+import {
+  Avatar,
+  Bar,
+  Checkbox,
+  Chip,
+  EmptyState,
+  FilterSelect,
+  Icon,
+  PageHeader,
+  TabLinks,
+  usageTone,
+} from '../components/ui';
 import { initials, moneyShort, plural, shortDate } from '../lib/format';
 import { decimalToMinor } from '../../shared/money';
 import { showToast } from '../lib/toast';
@@ -15,19 +26,16 @@ import {
   moveToGroup,
 } from '../services/employee-directory.server';
 import { DIRECTORY_SORTS, DIRECTORY_TABS, type DirectorySort } from '../lib/directory';
+import { oneOf } from '../lib/params';
 import { listGroups } from '../services/groups.server';
 
 const SORT_LABEL: Record<DirectorySort, string> = { least: 'Least left', name: 'Name', recent: 'Last order' };
 
-function pick<T extends string>(value: string | null, options: readonly T[], fallback: T): T {
-  return value && (options as readonly string[]).includes(value) ? (value as T) : fallback;
-}
-
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { shop } = await requireAdmin(request);
   const url = new URL(request.url);
-  const tab = pick(url.searchParams.get('tab'), DIRECTORY_TABS, 'all');
-  const sort = pick(url.searchParams.get('sort'), DIRECTORY_SORTS, 'least');
+  const tab = oneOf(url.searchParams.get('tab'), DIRECTORY_TABS) ?? 'all';
+  const sort = oneOf(url.searchParams.get('sort'), DIRECTORY_SORTS) ?? 'least';
   const groupId = url.searchParams.get('group') ?? '';
   const search = url.searchParams.get('q') ?? '';
   const [directory, groups] = await Promise.all([
@@ -176,7 +184,7 @@ export default function Employees() {
       />
 
       <section className="card clip">
-        <div className="inline g4" style={{ padding: 8 }}>
+        <div className="filter-bar">
           <TabLinks
             current={view.tab}
             tabs={[
@@ -202,39 +210,22 @@ export default function Employees() {
               <Icon name="search" size={14} />
               <input name="q" defaultValue={view.search} placeholder="Name or email" aria-label="Search employees" />
             </label>
-            <label className="search" style={{ paddingRight: 4 }}>
-              <Icon name="filter" size={14} />
-              <select
-                name="group"
-                aria-label="Group"
-                defaultValue={view.groupId}
-                className="bare-select"
-                onChange={(event) => event.currentTarget.form?.requestSubmit()}
-              >
-                <option value="">All groups</option>
-                {view.groups.map((group) => (
-                  <option key={group.id} value={group.id}>
-                    {group.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="search" style={{ paddingRight: 4 }}>
-              <span className="mut">Sort:</span>
-              <select
-                name="sort"
-                aria-label="Sort"
-                defaultValue={view.sort}
-                className="bare-select"
-                onChange={(event) => event.currentTarget.form?.requestSubmit()}
-              >
-                {DIRECTORY_SORTS.map((sort) => (
-                  <option key={sort} value={sort}>
-                    {SORT_LABEL[sort]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <FilterSelect
+              name="group"
+              label="Group"
+              icon="filter"
+              value={view.groupId}
+              options={[
+                { value: '', label: 'All groups' },
+                ...view.groups.map((group) => ({ value: group.id, label: group.name })),
+              ]}
+            />
+            <FilterSelect
+              name="sort"
+              label="Sort"
+              value={view.sort}
+              options={DIRECTORY_SORTS.map((sort) => ({ value: sort, label: SORT_LABEL[sort] }))}
+            />
           </Form>
         </div>
 
