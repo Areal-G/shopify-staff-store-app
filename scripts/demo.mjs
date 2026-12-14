@@ -16,6 +16,8 @@ const env = {
   ...process.env,
   DEMO_MODE: '1',
   PORT: port,
+  // Demo mode has no login: listen on this machine only (react-router-serve listens everywhere by default).
+  HOST: '127.0.0.1',
   SHOPIFY_APP_URL: process.env.SHOPIFY_APP_URL ?? `http://localhost:${port}`,
   DATABASE_URL: process.env.DATABASE_URL ?? 'postgresql://staffstore:local-dev-only@127.0.0.1:5442/staffstore',
 };
@@ -35,5 +37,12 @@ await run(prisma, ['migrate', 'deploy']);
 if (mode === 'start') {
   await run(path.join(root, 'node_modules/@react-router/serve/bin.js'), ['./build/server/index.js']);
 } else {
-  await run(path.join(root, 'node_modules/@react-router/dev/bin.js'), ['dev', '--port', port, '--strictPort']);
+  await run(path.join(root, 'node_modules/@react-router/dev/bin.js'), [
+    'dev',
+    '--host',
+    '127.0.0.1',
+    '--port',
+    port,
+    '--strictPort',
+  ]);
 }

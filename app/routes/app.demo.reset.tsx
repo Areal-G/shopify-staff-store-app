@@ -10,7 +10,5 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const mode = form.get('mode') === 'empty' ? 'empty' : 'seeded';
   await seedDemoData(mode);
   globalThis.demoSeeded = Promise.resolve();
-  return redirect(
-    `/app?toast=${encodeURIComponent(mode === 'empty' ? 'Started with an empty shop' : 'Demo data reset')}`,
-  );
+  return redirect(`/app?toast=${mode === 'empty' ? 'demo-empty' : 'demo-reset'}`);
 };

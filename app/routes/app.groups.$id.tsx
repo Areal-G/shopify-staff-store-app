@@ -40,7 +40,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   if (intent === 'delete' && id) {
     await deleteGroup(shop, admin, actor, id);
-    return redirect('/app/groups?toast=Group%20deleted');
+    return redirect('/app/groups?toast=group-deleted');
   }
 
   if (intent === 'issue-credit' && id) {
@@ -58,7 +58,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   if (!parsed.ok) return data<ActionResult>({ errors: parsed.errors }, { status: 400 });
   const saved = await saveGroup(shop, admin, actor, id, parsed.data);
   if (!saved.ok) return data<ActionResult>({ errors: saved.errors }, { status: 400 });
-  return redirect(`/app/groups?toast=${encodeURIComponent(id ? 'Group saved' : 'Group created')}`);
+  return redirect(`/app/groups?toast=${id ? 'group-saved' : 'group-created'}`);
 };
 
 export default function GroupPage() {

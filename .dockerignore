@@ -1,3 +1,14 @@
 .cache
 build
 node_modules
+.env
+.env.*
+!.env.example
+.git
+.github
+.shopify
+.react-router
+test-results
+playwright-report
+e2e/.cache
+docs/img

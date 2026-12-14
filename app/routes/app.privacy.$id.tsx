@@ -10,7 +10,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   return new Response(JSON.stringify(item.payload, null, 2), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Content-Disposition': `attachment; filename="data-request-${item.requestId}.json"`,
+      'Content-Disposition': `attachment; filename="data-request-${item.requestId.replace(/[^\w-]/g, '_')}.json"`,
       'Cache-Control': 'no-store',
     },
   });

@@ -6,7 +6,7 @@ import { AppProvider } from '@shopify/shopify-app-react-router/react';
 
 import { DemoShell } from '../components/DemoShell';
 import { NAV_ITEMS } from '../components/nav';
-import { showToast } from '../lib/toast';
+import { redirectToastMessage, showToast } from '../lib/toast';
 import { requireAdmin } from '../services/context.server';
 import appStyles from '../styles/app.css?url';
 
@@ -25,9 +25,9 @@ function useToastFromUrl() {
   const navigate = useNavigate();
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    const message = params.get('toast');
-    if (!message) return;
-    showToast(message);
+    if (!params.has('toast')) return;
+    const message = redirectToastMessage(params.get('toast'));
+    if (message) showToast(message);
     params.delete('toast');
     const search = params.toString();
     void navigate({ pathname: location.pathname, search: search ? `?${search}` : '' }, { replace: true });
@@ -53,7 +53,8 @@ export default function App() {
     <AppProvider apiKey={apiKey}>
       <s-app-nav>
         {NAV_ITEMS.map((item) => (
-          <s-link key={item.href} href={item.href}>
+          // rel="home" marks the app's landing page; App Bridge leaves it out of the menu.
+          <s-link key={item.href} href={item.href} {...(item.href === '/app' ? { rel: 'home' } : {})}>
             {item.label}
           </s-link>
         ))}

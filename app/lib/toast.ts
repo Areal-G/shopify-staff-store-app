@@ -13,3 +13,25 @@ export function showToast(message: string, options: { isError?: boolean } = {}):
   }
   window.dispatchEvent(new CustomEvent(DEMO_TOAST_EVENT, { detail: { message, isError: options.isError ?? false } }));
 }
+
+/**
+ * Messages a redirect can ask for with ?toast=<key>. Only these are shown, so a link cannot make the admin
+ * display text of someone else's choosing.
+ */
+export const REDIRECT_TOASTS = {
+  'group-created': 'Group created',
+  'group-saved': 'Group saved',
+  'group-deleted': 'Group deleted',
+  'rule-created': 'Rule created',
+  'rule-saved': 'Rule saved',
+  'rule-deleted': 'Rule deleted',
+  'access-removed': 'Access removed',
+  'demo-reset': 'Demo data reset',
+  'demo-empty': 'Started with an empty shop',
+} as const;
+
+export type RedirectToast = keyof typeof REDIRECT_TOASTS;
+
+export function redirectToastMessage(key: string | null): string | null {
+  return key && Object.hasOwn(REDIRECT_TOASTS, key) ? REDIRECT_TOASTS[key as RedirectToast] : null;
+}

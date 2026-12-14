@@ -13,19 +13,31 @@ export function isDemoMode(): boolean {
   return process.env.DEMO_MODE === '1';
 }
 
-/** Throws when demo mode is on for an app URL that is not local, so it cannot be deployed by accident. */
-export function assertDemoModeIsLocal(appUrl = process.env.SHOPIFY_APP_URL ?? 'http://localhost'): void {
-  if (!isDemoMode()) return;
+function isLocalHost(host: string): boolean {
+  return LOCAL_HOSTS.has(host) || host.endsWith('.localhost');
+}
+
+/**
+ * Throws when demo mode is on outside a developer's machine, so it cannot be deployed by accident: the app
+ * URL must be a local address, and a production server (react-router-serve, which listens on every
+ * interface unless HOST says otherwise) must be bound to the loopback interface.
+ */
+export function assertDemoModeIsLocal(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.DEMO_MODE !== '1') return;
+  const appUrl = env.SHOPIFY_APP_URL || 'http://localhost';
   let host: string;
   try {
-    host = new URL(appUrl || 'http://localhost').hostname;
+    host = new URL(appUrl).hostname;
   } catch {
     throw new Error(`DEMO_MODE=1 needs a local SHOPIFY_APP_URL, got "${appUrl}"`);
   }
-  if (!LOCAL_HOSTS.has(host) && !host.endsWith('.localhost')) {
+  if (!isLocalHost(host)) {
     throw new Error(
       `DEMO_MODE=1 turns off Shopify authentication and only runs on localhost; SHOPIFY_APP_URL is ${appUrl}`,
     );
+  }
+  if (env.NODE_ENV === 'production' && !(env.HOST && isLocalHost(env.HOST))) {
+    throw new Error('DEMO_MODE=1 with a production build needs HOST=127.0.0.1 (npm run start:demo sets it)');
   }
 }
 

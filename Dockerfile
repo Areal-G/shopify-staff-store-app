@@ -15,4 +15,8 @@ COPY . .
 
 RUN npm run build
 
+# Run as the image's unprivileged user rather than root.
+RUN chown -R node:node /app
+USER node
+
 CMD ["npm", "run", "docker-start"]

@@ -74,7 +74,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 
   if (intent === 'remove-access') {
     await removeAccess(shop, admin, actor, id);
-    return redirect(`/app/employees/${id}?toast=${encodeURIComponent('Access removed')}`);
+    return redirect(`/app/employees/${id}?toast=access-removed`);
   }
 
   if (intent === 'resolve') {

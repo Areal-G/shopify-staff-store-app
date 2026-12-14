@@ -15,7 +15,7 @@ export default defineConfig({
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {
-    baseURL: `http://localhost:${String(port)}`,
+    baseURL: `http://127.0.0.1:${String(port)}`,
     viewport: { width: 1280, height: 860 },
     trace: 'retain-on-failure',
   },
@@ -34,8 +34,8 @@ export default defineConfig({
   ],
   webServer: {
     command: 'node scripts/demo.mjs start',
-    url: `http://localhost:${String(port)}/app`,
-    env: { PORT: String(port), SHOPIFY_APP_URL: `http://localhost:${String(port)}` },
+    url: `http://127.0.0.1:${String(port)}/app`,
+    env: { PORT: String(port), SHOPIFY_APP_URL: `http://127.0.0.1:${String(port)}` },
     reuseExistingServer: false,
     timeout: 120_000,
   },

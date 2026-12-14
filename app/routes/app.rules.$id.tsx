@@ -37,7 +37,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const form = await request.formData();
   if (form.get('intent') === 'delete' && id) {
     await deleteRule(shop, admin, actor, id);
-    return redirect('/app/rules?toast=Rule%20deleted');
+    return redirect('/app/rules?toast=rule-deleted');
   }
   const collections = await listCollections(admin);
   const existing = id ? await getRule(shop.domain, id) : null;
@@ -49,7 +49,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   if (!parsed.ok) return data({ errors: parsed.errors }, { status: 400 });
   const saved = await saveRule(shop, admin, actor, id, parsed.data);
   if (!saved.ok) return data({ errors: saved.errors }, { status: 400 });
-  return redirect(`/app/rules?toast=${encodeURIComponent(id ? 'Rule saved' : 'Rule created')}`);
+  return redirect(`/app/rules?toast=${id ? 'rule-saved' : 'rule-created'}`);
 };
 
 export default function RulePage() {

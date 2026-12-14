@@ -79,17 +79,18 @@ test.describe('setting up a staff store from an empty shop', () => {
   });
 
   test('a CSV with problems shows them per line and imports nothing', async ({ page }) => {
+    // A tag no demo customer carries yet, so the group starts without employees.
     await page.goto('/app/groups/new');
     await polarisReady(page);
-    await field(page, 'name').fill('Staff');
-    await field(page, 'customerTag').fill('staff');
+    await field(page, 'name').fill('Bar team');
+    await field(page, 'customerTag').fill('bar');
     await button(page, 'Create group').click();
     await expect(page).toHaveURL(/\/app\/groups$/);
 
     await page.goto('/app/employees/import');
     await polarisReady(page);
     await field(page, 'csv').fill(
-      'email,group\nnot-an-email,Staff\nana.silva@fernhill.example,Kitchen\nben.okafor@fernhill.example,Staff',
+      'email,group\nnot-an-email,Bar team\nana.silva@fernhill.example,Kitchen\nben.okafor@fernhill.example,bar',
     );
     await button(page, 'Check the file').click();
     await expect(page.getByText('2 problems to fix first')).toBeVisible();

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFunctionConfig } from '../../shared/function-config';
 import { demoAdminApi, DEMO_SHOP_DOMAIN } from '../../app/services/demo.server';
 import { seedDemoData } from '../../app/services/demo-seed.server';
+import { action as demoReset } from '../../app/routes/app.demo.reset';
 import { resetDatabase, prisma } from '../support/db';
 
 describe('demo data', () => {
@@ -24,6 +25,20 @@ describe('demo data', () => {
     expect(fake.customer('gid://shopify/Customer/7001')?.tags).toEqual(['managers']);
     expect(fake.storeCreditBalance('gid://shopify/Customer/7001')).toBe(100000);
     expect(await prisma.ledgerEntry.count({ where: { storeCreditStatus: { not: 'ISSUED' } } })).toBe(0);
+  });
+
+  it('has no reset route outside demo mode', async () => {
+    process.env.DEMO_MODE = '0';
+    try {
+      const request = new Request('http://127.0.0.1/app/demo/reset', { method: 'POST', body: new FormData() });
+      const thrown = await demoReset({ request, params: {}, context: {} } as Parameters<typeof demoReset>[0]).catch(
+        (error: unknown) => error,
+      );
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    } finally {
+      process.env.DEMO_MODE = '1';
+    }
   });
 
   it('can start from an empty shop', async () => {
