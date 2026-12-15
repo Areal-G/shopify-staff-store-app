@@ -1684,6 +1684,24 @@ body {
   font-weight: 650;
   white-space: nowrap;
 }
+.ss a.topbar__store {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #e3e3e3;
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ss a.topbar__store:hover {
+  background: #303030;
+  color: #fff;
+  text-decoration: none;
+}
 .topbar__icon {
   all: unset;
   cursor: pointer;

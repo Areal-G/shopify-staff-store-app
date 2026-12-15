@@ -14,6 +14,9 @@ interface Toast {
   isError: boolean;
 }
 
+// The sample shop's storefront: the Fernhill theme's live demo, where staff spend the allowances set here.
+export const STORE_URL = 'https://fernhill.arealjagema.com';
+
 // The store's own menu. These are pictures of the admin around the app, so they go nowhere.
 const STORE_LINKS: { icon: IconName; label: string; badge?: string }[] = [
   { icon: 'home', label: 'Home' },
@@ -82,6 +85,10 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
           <span className="hide-phone">Demo store</span>
           <span className="only-phone">Demo</span>
         </span>
+        <a className="topbar__store" href={STORE_URL} target="_blank" rel="noreferrer" aria-label="View store">
+          <Icon name="eye" size={16} />
+          <span className="hide-phone">View store</span>
+        </a>
         <button type="button" className="topbar__icon bell" aria-label="Notifications">
           <Icon name="bell" size={17} />
         </button>

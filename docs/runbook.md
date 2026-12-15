@@ -18,19 +18,19 @@ with an empty shop_ starts again without a restart.
 
 ## Public demo on Vercel
 
-The `demo` branch runs as the public demo at https://staff-store.arealjagema.com on Vercel's free Hobby plan, with no
+The `demo` branch runs as the public demo at https://fernhill-store.arealjagema.com on Vercel's free Hobby plan, with no
 database account: `DEMO_PUBLIC=true` keeps the database in the server's memory (PGlite, Postgres in WebAssembly).
 
-| Vercel setting                     | Value                                                                          |
-| ---------------------------------- | ------------------------------------------------------------------------------ |
-| Framework Preset                   | React Router (from `vercel.json`)                                              |
-| Production Branch (Settings → Git) | `demo`                                                                         |
-| Build Command                      | `npm run vercel-build` (from `vercel.json`): `prisma generate`, then the build |
-| Install Command, Output Directory  | defaults                                                                       |
-| Node.js Version                    | 24.x (`engines` in package.json allows 22 and 24, so Vercel picks 24)          |
-| Environment Variables (Production) | `DEMO_PUBLIC=true`, `SHOPIFY_APP_URL=https://staff-store.arealjagema.com`      |
-| Domains                            | `staff-store.arealjagema.com`, with the CNAME record Vercel shows for it       |
-| Ignored Build Step (optional)      | Only build the production branch, so pushes to other branches do not deploy    |
+| Vercel setting                     | Value                                                                                                                              |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Framework Preset                   | React Router (from `vercel.json`)                                                                                                  |
+| Production Branch (Settings → Git) | `demo`                                                                                                                             |
+| Build Command                      | `npm run vercel-build` (from `vercel.json`): `prisma generate`, then the build                                                     |
+| Install Command, Output Directory  | defaults                                                                                                                           |
+| Node.js Version                    | 24.x (`engines` in package.json allows 22 and 24, so Vercel picks 24)                                                              |
+| Environment Variables (Production) | `DEMO_PUBLIC=true`, `SHOPIFY_APP_URL=https://fernhill-store.arealjagema.com`                                                       |
+| Domains                            | `fernhill-store.arealjagema.com`, with the CNAME record Vercel shows for it; the old `staff-store.arealjagema.com` redirects to it |
+| Ignored Build Step (optional)      | Only build the production branch, so pushes to other branches do not deploy                                                        |
 
 No secret is needed: there is no Shopify login, no database password and no email provider. Do not add
 `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` or `DATABASE_URL`: the public demo refuses to start next to any of them

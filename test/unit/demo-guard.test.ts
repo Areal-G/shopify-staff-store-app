@@ -3,6 +3,7 @@ import { assertDemoModeIsSafe, isDemoMode, isPublicDemo } from '../../app/servic
 
 const LOCAL_URLS = ['http://localhost:3000', 'http://127.0.0.1:3100', 'http://[::1]:3000', 'http://app.localhost'];
 const PUBLIC_URLS = [
+  'https://fernhill-store.arealjagema.com',
   'https://staff-store.arealjagema.com',
   'http://demo.example.test',
   'https://localhost.example.com',

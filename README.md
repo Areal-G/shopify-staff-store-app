@@ -35,9 +35,11 @@ linked to an app in the Dev Dashboard ([steps below](#install-on-a-real-store)).
 
 ## Live demo
 
-**[staff-store.arealjagema.com](https://staff-store.arealjagema.com)** opens the admin pages on the sample shop. No
+**[fernhill-store.arealjagema.com](https://fernhill-store.arealjagema.com)** opens the admin pages on the sample shop. No
 sign-up and no Shopify account: it is this app in its public demo mode (`DEMO_PUBLIC=true`).
 
+- **View store** in the top bar opens the shop itself, as staff see it: the Fernhill theme's demo at
+  [fernhill.arealjagema.com](https://fernhill.arealjagema.com), where the allowances set here are spent.
 - **Everyone starts from the same sample shop.** Your changes stay for up to an hour, then the shop starts again on its
   own. Settings → _Reset the demo data_ starts it again at once.
 - **Nothing leaves the app.** It is not connected to any Shopify store: the Admin API it calls runs inside the app.

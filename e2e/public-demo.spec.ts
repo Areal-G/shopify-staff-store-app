@@ -50,6 +50,10 @@ test.describe('the public demo', () => {
     await open(page, '/app');
     await expect(page.getByText('Fernhill Supply Co.').first()).toBeVisible();
     await expect(page.getByText('Demo store')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'View store' })).toHaveAttribute(
+      'href',
+      'https://fernhill.arealjagema.com',
+    );
     await expectPlainWording(page);
 
     await open(page, '/app/employees');
