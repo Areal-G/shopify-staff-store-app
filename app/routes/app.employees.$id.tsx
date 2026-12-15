@@ -289,7 +289,11 @@ export default function EmployeePage() {
               View customer
             </a>
           ) : employee.customerNumber ? (
-            <span className="btn" aria-disabled="true" title="Opens the customer in the store admin (not in the demo)">
+            <span
+              className="btn"
+              aria-disabled="true"
+              title="Opens the customer in the store admin (not available here)"
+            >
               View customer
             </span>
           ) : null

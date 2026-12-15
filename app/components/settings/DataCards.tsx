@@ -67,17 +67,17 @@ export function DemoDataCard({ hourly = false }: { hourly?: boolean }) {
   return (
     <Card clip>
       <SettingRow
-        title={<h2 className="h2">Demo data</h2>}
+        title={<h2 className="h2">Sample data</h2>}
         hint={
           hourly
-            ? 'The demo store starts again from the same data every hour, so changes made here last up to an hour.'
-            : 'The demo store starts from the same data each time the server starts.'
+            ? 'This shop starts again from the same data every hour, so changes made here last up to an hour.'
+            : 'This shop starts from the same data each time the server starts.'
         }
       >
         <Form method="post" action="/app/demo/reset">
           <input type="hidden" name="mode" value="seeded" />
           <button type="submit" className="btn">
-            Reset the demo data
+            Reset the sample data
           </button>
         </Form>
         <Form method="post" action="/app/demo/reset">

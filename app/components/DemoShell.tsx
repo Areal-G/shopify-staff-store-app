@@ -81,10 +81,6 @@ export function DemoShell({ shopName, children }: { shopName: string; children: 
           <input aria-label="Search the store" placeholder="Search" />
           <kbd>Ctrl K</kbd>
         </label>
-        <span className="demo-badge">
-          <span className="hide-phone">Demo store</span>
-          <span className="only-phone">Demo</span>
-        </span>
         <a className="topbar__store" href={STORE_URL} target="_blank" rel="noreferrer" aria-label="View store">
           <Icon name="eye" size={16} />
           <span className="hide-phone">View store</span>

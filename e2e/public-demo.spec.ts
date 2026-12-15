@@ -49,7 +49,7 @@ test.describe('the public demo', () => {
 
     await open(page, '/app');
     await expect(page.getByText('Fernhill Supply Co.').first()).toBeVisible();
-    await expect(page.getByText('Demo store')).toBeVisible();
+    await expect(page.getByText(/demo/i)).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'View store' })).toHaveAttribute(
       'href',
       'https://fernhill.arealjagema.com',
@@ -73,7 +73,7 @@ test.describe('the public demo', () => {
 
     await open(page, '/app/settings');
     await expect(page.getByText('starts again from the same data every hour')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reset the demo data' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reset the sample data' })).toBeVisible();
     await expectPlainWording(page);
   });
 
@@ -98,7 +98,7 @@ test.describe('the public demo', () => {
     await expect(page.getByRole('heading', { name: /Imported pasted rows: 1 new/ })).toBeVisible();
 
     await open(page, '/app/settings');
-    await page.getByRole('button', { name: 'Reset the demo data' }).click();
+    await page.getByRole('button', { name: 'Reset the sample data' }).click();
     await expect(page).toHaveURL(/\/app$/);
 
     await open(page, '/app/groups');

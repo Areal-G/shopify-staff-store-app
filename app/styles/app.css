@@ -1672,18 +1672,6 @@ body {
   border-radius: 5px;
   padding: 0 5px;
 }
-.demo-badge {
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: 7px;
-  background: #ffd6a4;
-  color: #4f2b00;
-  font-size: 12px;
-  font-weight: 650;
-  white-space: nowrap;
-}
 .ss a.topbar__store {
   display: inline-flex;
   align-items: center;

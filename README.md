@@ -41,7 +41,7 @@ sign-up and no Shopify account: it is this app in its public demo mode (`DEMO_PU
 - **View store** in the top bar opens the shop itself, as staff see it: the Fernhill theme's demo at
   [fernhill.arealjagema.com](https://fernhill.arealjagema.com), where the allowances set here are spent.
 - **Everyone starts from the same sample shop.** Your changes stay for up to an hour, then the shop starts again on its
-  own. Settings → _Reset the demo data_ starts it again at once.
+  own. Settings → _Reset the sample data_ starts it again at once.
 - **Nothing leaves the app.** It is not connected to any Shopify store: the Admin API it calls runs inside the app.
   Emails stay in the outbox and are never sent, and the server refuses any request to another site.
 - **Nothing behind it.** Its database lives in the server's memory, and it refuses to start if a Shopify app key, an

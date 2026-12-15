@@ -13,7 +13,7 @@ docker compose down -v             # stop and delete the local database
 `npm run dev:demo` and `npm run dev` both run `prisma migrate deploy` first. On Windows, stopping `npm run dev:demo`
 from a task manager can leave the `react-router dev` process holding port 3000; stop that `node.exe` too.
 
-The demo data is seeded on the first request after the server starts. Settings → _Reset the demo data_ or _Start
+The demo data is seeded on the first request after the server starts. Settings → _Reset the sample data_ or _Start
 with an empty shop_ starts again without a restart.
 
 ## Public demo on Vercel

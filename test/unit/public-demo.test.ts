@@ -138,7 +138,7 @@ describe('the public demo (DEMO_PUBLIC=true)', () => {
       })),
     });
     expect(await publicDemoCreateLimit('group', DEMO_SHOP_DOMAIN)).toBe(
-      'The demo keeps at most 20 groups. Delete one first, or reset the demo data in Settings.',
+      'This shop keeps at most 20 groups. Delete one first, or reset the sample data in Settings.',
     );
     expect(await publicDemoCreateLimit('rule', DEMO_SHOP_DOMAIN)).toBeNull();
 
@@ -146,7 +146,7 @@ describe('the public demo (DEMO_PUBLIC=true)', () => {
       Array.from({ length: count }, (_, i) => ({ email: `person${String(i)}@mail.example` }));
     expect(await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 200, people(200))).toBeNull();
     expect(await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 201, people(201))).toBe(
-      'The demo imports at most 200 rows at a time; this file has 201.',
+      'This shop imports at most 200 rows at a time; this file has 201.',
     );
     await prisma.employee.createMany({
       data: people(PUBLIC_DEMO_LIMITS.employees - fresh.employees - 1).map((person) => ({
@@ -159,7 +159,7 @@ describe('the public demo (DEMO_PUBLIC=true)', () => {
     expect(await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 2, people(2))).toBeNull();
     expect(
       await publicDemoImportLimit(DEMO_SHOP_DOMAIN, 2, [{ email: 'a@mail.example' }, { email: 'b@mail.example' }]),
-    ).toMatch(/^The demo keeps at most 500 employees and has 499\./);
+    ).toMatch(/^This shop keeps at most 500 employees and has 499\./);
     await publicDemoGate().reset();
   }, 60_000);
 });

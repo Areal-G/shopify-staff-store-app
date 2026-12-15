@@ -13,7 +13,7 @@ export const PUBLIC_DEMO_LIMITS = {
   importRows: 200,
 } as const;
 
-const RESET_HINT = 'Delete one first, or reset the demo data in Settings.';
+const RESET_HINT = 'Delete one first, or reset the sample data in Settings.';
 
 /** Why a new group or rule cannot be added in the public demo, or null when it can (and always outside it). */
 export async function publicDemoCreateLimit(kind: 'group' | 'rule', shopDomain: string): Promise<string | null> {
@@ -21,12 +21,12 @@ export async function publicDemoCreateLimit(kind: 'group' | 'rule', shopDomain: 
   if (kind === 'group') {
     const count = await prisma.group.count({ where: { shopDomain } });
     return count >= PUBLIC_DEMO_LIMITS.groups
-      ? `The demo keeps at most ${PUBLIC_DEMO_LIMITS.groups} groups. ${RESET_HINT}`
+      ? `This shop keeps at most ${PUBLIC_DEMO_LIMITS.groups} groups. ${RESET_HINT}`
       : null;
   }
   const count = await prisma.accessRule.count({ where: { shopDomain } });
   return count >= PUBLIC_DEMO_LIMITS.rules
-    ? `The demo keeps at most ${PUBLIC_DEMO_LIMITS.rules} access rules. ${RESET_HINT}`
+    ? `This shop keeps at most ${PUBLIC_DEMO_LIMITS.rules} access rules. ${RESET_HINT}`
     : null;
 }
 
@@ -41,15 +41,15 @@ export async function publicDemoImportLimit(
 ): Promise<string | null> {
   if (!isPublicDemo()) return null;
   if (lineCount > PUBLIC_DEMO_LIMITS.importRows) {
-    return `The demo imports at most ${PUBLIC_DEMO_LIMITS.importRows} rows at a time; this file has ${lineCount}.`;
+    return `This shop imports at most ${PUBLIC_DEMO_LIMITS.importRows} rows at a time; this file has ${lineCount}.`;
   }
   const emails = [...new Set(rows.map((row) => row.email))];
   const known = await prisma.employee.count({ where: { shopDomain, email: { in: emails } } });
   const total = await prisma.employee.count({ where: { shopDomain } });
   if (total + emails.length - known > PUBLIC_DEMO_LIMITS.employees) {
     return (
-      `The demo keeps at most ${PUBLIC_DEMO_LIMITS.employees} employees and has ${total}. ` +
-      'Import fewer people, or reset the demo data in Settings.'
+      `This shop keeps at most ${PUBLIC_DEMO_LIMITS.employees} employees and has ${total}. ` +
+      'Import fewer people, or reset the sample data in Settings.'
     );
   }
   return null;

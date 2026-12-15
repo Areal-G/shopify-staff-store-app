@@ -37,7 +37,7 @@ export function actorLabel(actor: string): string {
   if (actor.startsWith('webhook:')) return 'From your store';
   if (actor === 'checkout') return 'Checkout';
   if (actor === 'system:email') return 'Emails';
-  if (actor === 'system:demo-seed') return 'Demo data';
+  if (actor === 'system:demo-seed') return 'Sample data';
   return actor;
 }
 

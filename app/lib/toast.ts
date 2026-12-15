@@ -26,7 +26,7 @@ export const REDIRECT_TOASTS = {
   'rule-saved': 'Rule saved',
   'rule-deleted': 'Rule deleted',
   'access-removed': 'Access removed',
-  'demo-reset': 'Demo data reset',
+  'demo-reset': 'Sample data reset',
   'demo-empty': 'Started with an empty shop',
   'demo-fresh': 'Started a store halfway through setup',
 } as const;
